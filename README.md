@@ -98,7 +98,7 @@ Check that you downloaded it from the official Releases page before installing.
 Malgeul is free. If it saves you time, you can support development with a
 voluntary PayPal donation — scan the QR code:
 
-![PayPal donation QR](assets/paypal-qr.png)
+<img src="assets/paypal-qr.png" width="180" alt="PayPal donation QR">
 
 ## License
 
