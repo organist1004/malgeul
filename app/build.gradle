@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.jaewon.malgeul'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.jaewon.malgeul'
+        minSdk 26
+        targetSdk 35
+        versionCode 69
+        versionName '0.8.7'
+    }
+
+    // 서명 키를 프로젝트 안에 고정한다 — 빌드 실행 계정(root/hatch)에 따라
+    // 기본 디버그 키가 달라져 업데이트 설치가 거부된 사고(2026-11-12)의 재발 방지.
+    // 이 키가 최초 설치본(v0.1.0)의 서명 키와 같다.
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    testImplementation 'junit:junit:4.13.2'
+}

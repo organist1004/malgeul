@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:contentDescription="@string/cd_record_button"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <!-- 녹음 중에만 보이는 소스 표시 — 토스트는 배경 앱 상태에서 안 뜨거나 놓치기 쉬워
+         오버레이 자체에 붙여 녹음이 끝날 때까지 계속 보이게 한다 (v0.1.9).
+         위치는 버튼 위쪽: 폰을 쥐고 버튼을 누르면 손가락이 버튼 아래쪽을 가려
+         아래에 표시하면 보이지 않는다 (v0.1.11, 실기기 피드백).
+         표기는 두 줄: 빨간 볼드 R(녹음 중) + 소스 한 글자 볼드 B/M (2026-11-15 사양).
+         문구는 코드(buildSourceLabelText)에서 스팬으로 만든다. -->
+    <TextView
+        android:id="@+id/tvSourceLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/source_label_bg"
+        android:gravity="center"
+        android:paddingStart="8dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="3dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/btnMicContainer"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/floating_button_bg">
+
+        <ImageView
+            android:id="@+id/ivMic"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/cd_microphone"
+            android:src="@android:drawable/ic_btn_speak_now" />
+
+        <!-- 전사 중 파형 (v0.8): 전사가 도는 동안만 마이크와 자리를 바꾼다.
+             대기(흰 마이크) → 녹음 중 → 전사 중(파형) → 완료(흰 마이크 복귀)의
+             전이가 플로팅 아이콘 안에서 완결되게 한다. -->
+        <com.jaewon.malgeul.WaveformView
+            android:id="@+id/waveform"
+            android:layout_width="32dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/cd_transcribing"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

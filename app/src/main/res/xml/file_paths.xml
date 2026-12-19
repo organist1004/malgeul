@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 로그 파일 공유용 FileProvider 경로 (v0.8).
+     로그 보내기가 cacheDir/logs 아래에 만든 .txt만 외부로 내보낸다. -->
+<paths>
+    <cache-path name="logs" path="logs/" />
+</paths>

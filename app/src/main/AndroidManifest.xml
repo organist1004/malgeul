@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 마이크 녹음 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 블루투스 SCO 라우팅을 위한 오디오 모드 전환(MODE_IN_COMMUNICATION) — 일반 권한이라 설치 시 자동 부여 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 블루투스 통화 장치(이어폰·차량 핸즈프리) 마이크 라우팅 — API 31+ 런타임 권한 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- API 30 이하 레거시 SCO 경로용 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <!-- 전사 서버(Tailscale 내부망) 통신 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 오버레이: 플로팅 받아쓰기 버튼이 말글의 핵심 기능이다. 주 경로는
+         접근성 오버레이(TYPE_ACCESSIBILITY_OVERLAY)지만, 설정 화면에 일반
+         오버레이 허용 상태 표시와 허용 화면 진입점(btnOpenOverlay)을
+         함께 제공하므로 선언을 유지한다 (v0.8.1 권한 점검에서 유지 확정). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 녹음 시작/종료 햅틱 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v0.8.1: FOREGROUND_SERVICE / FOREGROUND_SERVICE_MICROPHONE 제거.
+         "향후 사용"을 위해 선언만 해 둔 미사용 권한이었고, 실제 코드에는
+         포그라운드 서비스가 없다(녹음·전사는 접근성 서비스 기반).
+         권한 표면을 줄이기 위해 삭제했다. -->
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 접근성 서비스: 플로팅 버튼 표시 + 포커스된 입력창에 전사 텍스트 붙여넣기 -->
+        <service
+            android:name=".DictationAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- 로그 파일 공유용 FileProvider (v0.8): cacheDir/logs의 로그 .txt만 내보낸다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 퀵세팅 타일은 v0.2.26에서 제거했다 — 포커스 연동 표시가
+             들어가면 상시 토글의 존재 이유가 사라지고, 오버레이 on/off는
+             앱 설정 화면의 스위치(SettingsStore.overlayEnabled)가 맡는다. -->
+
+    </application>
+
+</manifest>

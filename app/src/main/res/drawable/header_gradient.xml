@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 헤더 그라데이션 (시안: 120deg 딥보라 → 보라) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:startColor="#4C1D95"
+        android:endColor="#6D28D9"
+        android:type="linear" />
+</shape>

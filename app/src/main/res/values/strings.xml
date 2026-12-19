@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Malgeul UI strings — English is the default (values/).
+     Korean lives in values-ko/. Language policy (2026-12-17):
+     manual choice in Settings > system locale (Korean only) > English. -->
+<resources>
+    <string name="app_name">Malgeul</string>
+    <string name="accessibility_service_description">Records your voice with a floating button, sends it to your transcription server, and pastes the result into the current text field.</string>
+
+    <!-- Header -->
+    <string name="header_title">Malgeul</string>
+    <string name="header_subtitle">MALGEUL · Dictation</string>
+    <string name="header_badge_series">Sulhee Series</string>
+
+    <!-- Home tab -->
+    <string name="home_server_status_title">Server connection</string>
+    <string name="chip_checking">Checking…</string>
+    <string name="home_server_unset_value">Server: —</string>
+    <string name="home_model_unset_value">Model: —</string>
+    <string name="home_last_unset_value">Last transcription: —</string>
+    <string name="home_floating_checking">Checking the floating button…</string>
+    <string name="home_floating_desc">Tap a text field and a mic icon appears. Tap the icon to start recording. While transcribing, a waveform is shown.</string>
+    <string name="chip_queue_zero">Queue: 0</string>
+    <string name="home_recent_title">Recent transcriptions</string>
+    <string name="chip_server_unset">Server not set</string>
+    <string name="chip_server_set">Server set</string>
+    <string name="home_server_unset_detail">Server: not set yet (enter it in the Settings tab)</string>
+    <string name="home_server_value">Server: %1$s</string>
+    <string name="home_model_value">Model: %1$s</string>
+    <string name="chip_queue_count">In queue: %1$d</string>
+    <string name="home_last_none">Last transcription: none yet</string>
+    <string name="home_last_format">Last transcription: %1$s · %2$s</string>
+    <string name="state_done">Done</string>
+    <string name="state_failed">Failed</string>
+    <string name="floating_off_a11y">Floating button off — turn on the accessibility service</string>
+    <string name="floating_busy">Transcribing · %1$d in queue</string>
+    <string name="floating_ready">Floating button ready</string>
+
+    <!-- History tab -->
+    <string name="history_queue_title">Transcription queue</string>
+    <string name="chip_no_pending">No pending</string>
+    <string name="history_title">History</string>
+    <string name="history_keep_note">Even if transcription fails, the recording is kept in history so you can try again.</string>
+    <string name="btn_send_log">Send log</string>
+    <string name="queue_chip_count">%1$d in progress</string>
+    <string name="queue_empty">(No transcriptions waiting)</string>
+    <string name="queue_row_title">Recording %1$s · %2$ds</string>
+    <string name="chip_transcribing">Transcribing</string>
+    <string name="chip_waiting">Waiting</string>
+    <string name="history_failed_title">Transcription failed</string>
+    <string name="btn_retry">Retry</string>
+    <string name="toast_retry_started">Starting transcription again.</string>
+    <string name="toast_retry_when_service_on">It will be transcribed again when the accessibility service is turned on.</string>
+    <string name="empty_recent">(No transcriptions yet)</string>
+    <string name="discarded_text">Discarded as a likely hallucination</string>
+    <string name="empty_result">(Empty result)</string>
+    <string name="entry_meta_format">%1$s · %2$s · %3$ds</string>
+
+    <!-- Settings tab -->
+    <string name="version_checking">Checking version…</string>
+    <string name="version_format">Version %1$s (%2$d)</string>
+    <string name="update_notice_title">A new version is available</string>
+    <string name="update_notice_body">Updating Malgeul turns off the accessibility service. After the update is installed, please turn the accessibility setting back on.</string>
+    <string name="btn_open_accessibility">Open accessibility settings</string>
+    <string name="settings_server_section">Server</string>
+    <string name="settings_server_url_label">Server address</string>
+    <string name="server_url_hint">e.g. 100.64.0.1</string>
+    <string name="server_url_guide">Just the address is enough — the port (8000) is added automatically. A full URL works too.</string>
+    <string name="settings_advanced_toggle">Advanced settings</string>
+    <string name="settings_server_port_label">Server port</string>
+    <string name="server_port_hint">8000</string>
+    <string name="server_port_guide">Change this only if your server was installed with a different port. The default is 8000.</string>
+    <string name="btn_test_connection">Test connection</string>
+    <string name="settings_model_section">Transcription model</string>
+    <string name="model_turbo_label">Turbo (fast · recommended)</string>
+    <string name="model_regular_label">Large-v3 (accurate · slow)</string>
+    <string name="model_cohere_label">Cohere Transcribe 2.0</string>
+    <string name="settings_language_section">Language</string>
+    <string name="lang_system_default">System default</string>
+    <string name="lang_english">English</string>
+    <string name="lang_korean">한국어</string>
+    <string name="settings_behavior_section">Dictation behavior</string>
+    <string name="sw_auto_send">Auto-send after transcription (Enter)</string>
+    <string name="sw_bluetooth_mic">Use Bluetooth microphone</string>
+    <string name="sw_overlay">Show over other apps</string>
+    <string name="settings_hints_section">Server word hints</string>
+    <string name="hints_desc">Add proper nouns and English words you use often, and the server will prioritize recognizing them. If there are no word hints, no hints are sent.</string>
+    <string name="hint_input_hint">Enter a new word</string>
+    <string name="btn_add">Add</string>
+    <string name="btn_save_settings">Save settings</string>
+    <string name="settings_status_section">Permissions &amp; status</string>
+    <string name="btn_open_overlay_settings">Open \'Display over other apps\' settings</string>
+    <string name="btn_request_mic">Request microphone permission</string>
+    <string name="settings_howto_section">How to use</string>
+    <string name="howto_body">1. Enter the server address (just the IP or name is enough) and save the settings.\n2. Turn on \'Malgeul Dictation\' in accessibility settings.\n3. Turn on \'Show over other apps\'.\n4. Tap a text field in any app and a mic icon appears.\n5. Tap the icon to start recording; tap it again and the transcription is entered.\n\nThe icon appears above the keyboard, and you can drag it to adjust its position. Recordings that have not been transcribed yet are processed in order, and the results remain in the History tab.</string>
+    <string name="hints_empty">(No words registered)</string>
+    <string name="btn_delete">Delete</string>
+    <string name="toast_set_server_first">Set the transcription server address first. Enter the Tailscale address of your server computer.</string>
+    <string name="toast_enter_word">Enter a word to add.</string>
+    <string name="toast_settings_saved">Settings saved.</string>
+    <string name="toast_mic_already_granted">Microphone permission is already granted.</string>
+
+    <!-- Connection test -->
+    <string name="conn_checking">Checking connection…</string>
+    <string name="conn_ok">Connected — the server responded normally.</string>
+    <string name="conn_endpoint_missing">Reached the server, but the health-check endpoint (/api/v1/health) is missing. The server (wrapper) needs an update.</string>
+    <string name="conn_server_error">The server responded with an error (code %1$d).</string>
+    <string name="conn_network_error">Connection failed — check that Tailscale is on, the address is correct, and the server computer is turned on.</string>
+
+    <!-- Permission / status display -->
+    <string name="perm_allowed">Allowed</string>
+    <string name="perm_needed">Permission needed</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
+    <string name="a11y_off">Off (turn it on for the floating button)</string>
+    <string name="a11y_on_connected">On (connected)</string>
+    <string name="a11y_disconnected">Disconnected — turn it off and back on</string>
+    <string name="overlay_not_allowed">Not allowed (not required with the accessibility overlay)</string>
+    <string name="bt_allowed_old_android">Allowed (older Android)</string>
+    <string name="bt_needed_fallback">Permission needed (without it, the phone mic is used)</string>
+    <string name="perm_status_format">Microphone: %1$s\nAccessibility service: %2$s\nDisplay over other apps: %3$s\nBluetooth: %4$s\nAuto-send: %5$s\nPrefer Bluetooth mic: %6$s\nFloating button: %7$s</string>
+    <string name="last_source_bluetooth">Bluetooth microphone</string>
+    <string name="last_source_phone">Phone microphone</string>
+    <string name="last_source_none">No recordings yet</string>
+
+    <!-- Server URL policy messages -->
+    <string name="url_problem_empty">No server address is set. Enter the server address in the Malgeul settings.</string>
+    <string name="url_problem_malformed">The server address format is not valid. Example: 100.64.0.1</string>
+    <string name="url_problem_not_tailnet">Only tailnet addresses can be used. Enter your server computer\'s Tailscale address (an IP in the 100.64–100.127 range) or a *.ts.net name.</string>
+
+    <!-- Log sending -->
+    <string name="toast_log_collect_failed">Failed to collect the log</string>
+    <string name="toast_log_send_failed">Failed to send the log</string>
+    <string name="log_guide_title">Send the Malgeul log</string>
+    <string name="log_guide_message">Please send the log to the Sulhee Log bot (@sulhee_log_bot) on Telegram.\n\nIf this is your first time, tap [Open bot] first and press Start in the bot chat. Once you have opened the bot and pressed Start, the bot appears in the share list afterwards.\n\nWhen you are ready, tap [Share] and choose the bot chat in the share sheet. If you have a GitHub account, you can also file it under [GitHub issue].</string>
+    <string name="btn_share">Share</string>
+    <string name="btn_open_bot">Open bot</string>
+    <string name="btn_github_issue">GitHub issue</string>
+    <string name="toast_open_bot_failed">Couldn\'t open the bot</string>
+    <string name="toast_open_issue_failed">Couldn\'t open the issues page</string>
+
+    <!-- Tab bar -->
+    <string name="tab_dictation">Dictation</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Floating overlay -->
+    <string name="cd_record_button">Dictation record button</string>
+    <string name="cd_microphone">Microphone</string>
+    <string name="cd_transcribing">Transcribing</string>
+
+    <!-- Accessibility service toasts / errors -->
+    <string name="toast_cannot_start_recording">Couldn\'t start recording.</string>
+    <string name="toast_recording_file_failed">Failed to create the recording file</string>
+    <string name="error_recording_file_missing">The recording file is missing, so it can\'t be re-transcribed</string>
+    <string name="error_processing">Processing error: %1$s</string>
+    <string name="error_no_speech">No speech was recognized</string>
+    <string name="toast_no_speech">No speech was recognized.</string>
+    <string name="error_cannot_connect">Couldn\'t connect to the server</string>
+    <string name="toast_cannot_connect">Couldn\'t connect to the server.</string>
+    <string name="error_server">Server error (%1$d)</string>
+    <string name="toast_server_error">A server error occurred (%1$d)</string>
+    <string name="toast_copied_to_clipboard">Auto-insert didn\'t work, so the text was copied to the clipboard. Long-press the input field to paste it.</string>
+    <string name="toast_a11y_lost_autosend">The accessibility connection was lost, so auto-send couldn\'t be done. Turn Malgeul accessibility off and on again in Settings. The text has been entered.</string>
+    <string name="toast_sent">Sent</string>
+    <string name="toast_autosend_failed">Auto-send didn\'t work. Please check the text in the input field.</string>
+    <string name="toast_send_button_not_found">Couldn\'t find the send button. The text has been entered, so just tap send.</string>
+    <string name="error_store_interrupted">The app was interrupted, so the recording file couldn\'t be found</string>
+</resources>

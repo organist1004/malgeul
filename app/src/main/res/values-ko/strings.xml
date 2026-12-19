@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 말글 UI 문자열 — 한국어 (values-ko/). 기본값(영어)은 values/strings.xml.
+     언어 정책 (2026-12-17): 설정 수동 선택 > 시스템 로케일(한국어) > 영어. -->
+<resources>
+    <string name="app_name">Malgeul</string>
+    <string name="accessibility_service_description">플로팅 버튼으로 음성을 녹음해 전사 서버로 보내고, 결과를 현재 입력창에 붙여 넣습니다.</string>
+
+    <!-- 헤더 -->
+    <string name="header_title">말글</string>
+    <string name="header_subtitle">MALGEUL · 받아쓰기</string>
+    <string name="header_badge_series">설희 시리즈</string>
+
+    <!-- 받아쓰기 탭 -->
+    <string name="home_server_status_title">서버 연결 상태</string>
+    <string name="chip_checking">확인 중</string>
+    <string name="home_server_unset_value">서버: —</string>
+    <string name="home_model_unset_value">전사 모델: —</string>
+    <string name="home_last_unset_value">마지막 전사: —</string>
+    <string name="home_floating_checking">플로팅 버튼 상태 확인 중…</string>
+    <string name="home_floating_desc">입력칸을 누르면 마이크 아이콘이 뜨고, 누르면 녹음이 시작돼요. 전사 중에는 파형이 표시됩니다.</string>
+    <string name="chip_queue_zero">대기열 0건</string>
+    <string name="home_recent_title">최근 전사</string>
+    <string name="chip_server_unset">서버 미설정</string>
+    <string name="chip_server_set">서버 설정됨</string>
+    <string name="home_server_unset_detail">서버: 아직 설정 안 함 (설정 탭에서 입력)</string>
+    <string name="home_server_value">서버: %1$s</string>
+    <string name="home_model_value">전사 모델: %1$s</string>
+    <string name="chip_queue_count">대기열 %1$d건</string>
+    <string name="home_last_none">마지막 전사: 아직 없음</string>
+    <string name="home_last_format">마지막 전사: %1$s · %2$s</string>
+    <string name="state_done">완료</string>
+    <string name="state_failed">실패</string>
+    <string name="floating_off_a11y">플로팅 버튼 꺼짐 — 접근성 서비스를 켜 주세요</string>
+    <string name="floating_busy">전사 중 · 대기열 %1$d건</string>
+    <string name="floating_ready">플로팅 버튼 준비됨</string>
+
+    <!-- 기록 탭 -->
+    <string name="history_queue_title">전사 대기열</string>
+    <string name="chip_no_pending">대기 없음</string>
+    <string name="history_title">전사 기록</string>
+    <string name="history_keep_note">실패해도 녹음이 사라지지 않고 기록에 남아 다시 전사할 수 있어요 (히스토리 보존)</string>
+    <string name="btn_send_log">로그 보내기</string>
+    <string name="queue_chip_count">%1$d건 처리 중</string>
+    <string name="queue_empty">(대기 중인 전사가 없습니다)</string>
+    <string name="queue_row_title">녹음 %1$s · %2$d초</string>
+    <string name="chip_transcribing">전사 중</string>
+    <string name="chip_waiting">대기</string>
+    <string name="history_failed_title">전사 실패</string>
+    <string name="btn_retry">다시 전사</string>
+    <string name="toast_retry_started">다시 전사를 시작합니다.</string>
+    <string name="toast_retry_when_service_on">접근성 서비스가 켜지면 다시 전사합니다.</string>
+    <string name="empty_recent">(아직 전사 기록이 없습니다)</string>
+    <string name="discarded_text">환각으로 판단해 폐기된 전사</string>
+    <string name="empty_result">(빈 결과)</string>
+    <string name="entry_meta_format">%1$s · %2$s · %3$d초</string>
+
+    <!-- 설정 탭 -->
+    <string name="version_checking">버전 확인 중…</string>
+    <string name="version_format">버전 %1$s (%2$d)</string>
+    <string name="update_notice_title">새 버전이 있습니다</string>
+    <string name="update_notice_body">말글을 업데이트하려면 접근성 서비스가 꺼집니다. 설치가 끝난 뒤 접근성 설정을 다시 켜 주세요.</string>
+    <string name="btn_open_accessibility">접근성 설정 열기</string>
+    <string name="settings_server_section">서버</string>
+    <string name="settings_server_url_label">서버 주소</string>
+    <string name="server_url_hint">예: 100.64.0.1</string>
+    <string name="server_url_guide">주소만 입력하면 됩니다 — 포트(8000)는 자동으로 붙어요. 전체 URL을 붙여 넣어도 됩니다.</string>
+    <string name="settings_advanced_toggle">고급 설정</string>
+    <string name="settings_server_port_label">서버 포트</string>
+    <string name="server_port_hint">8000</string>
+    <string name="server_port_guide">서버를 다른 포트로 설치했을 때만 바꾸세요. 기본값은 8000입니다.</string>
+    <string name="btn_test_connection">연결 테스트</string>
+    <string name="settings_model_section">전사 모델</string>
+    <string name="model_turbo_label">Turbo (빠름 · 권장)</string>
+    <string name="model_regular_label">Large-v3 (정확 · 느림)</string>
+    <string name="model_cohere_label">Cohere Transcribe 2.0</string>
+    <string name="settings_language_section">언어</string>
+    <string name="lang_system_default">시스템 기본값</string>
+    <string name="lang_english">English</string>
+    <string name="lang_korean">한국어</string>
+    <string name="settings_behavior_section">받아쓰기 동작</string>
+    <string name="sw_auto_send">전사 후 자동 전송 (엔터)</string>
+    <string name="sw_bluetooth_mic">블루투스 마이크 사용</string>
+    <string name="sw_overlay">다른 앱 위에 표시</string>
+    <string name="settings_hints_section">서버 단어 힌트</string>
+    <string name="hints_desc">자주 쓰는 고유명사·영어 단어를 넣어 두면 서버가 그 단어를 우선 인식합니다. 단어 힌트가 없으면 아무 단서도 보내지 않습니다.</string>
+    <string name="hint_input_hint">새 단어 입력</string>
+    <string name="btn_add">추가</string>
+    <string name="btn_save_settings">설정 저장</string>
+    <string name="settings_status_section">권한 · 설정 상태</string>
+    <string name="btn_open_overlay_settings">다른 앱 위에 표시 설정 열기</string>
+    <string name="btn_request_mic">마이크 권한 요청</string>
+    <string name="settings_howto_section">사용법</string>
+    <string name="howto_body">1. 서버 주소(IP나 이름만으로 충분합니다)를 입력하고 설정을 저장하세요.\n2. 접근성 설정에서 \'말글 받아쓰기\'를 켜세요.\n3. \'다른 앱 위에 표시\'를 켜세요.\n4. 아무 앱의 입력칸을 누르면 마이크 아이콘이 뜹니다.\n5. 아이콘을 누르면 녹음이 시작되고, 다시 누르면 전사 결과가 입력됩니다.\n\n아이콘은 키보드 위쪽에 뜨며, 위치는 드래그로 조정할 수 있습니다. 전사가 끝나지 않은 녹음은 순서대로 처리되고, 결과는 기록 탭에 남습니다.</string>
+    <string name="hints_empty">(등록된 단어가 없습니다)</string>
+    <string name="btn_delete">삭제</string>
+    <string name="toast_set_server_first">먼저 전사 서버 주소를 설정해 주세요. 서버 컴퓨터의 Tailscale 주소를 입력하면 됩니다.</string>
+    <string name="toast_enter_word">추가할 단어를 입력해 주세요.</string>
+    <string name="toast_settings_saved">설정이 저장되었습니다.</string>
+    <string name="toast_mic_already_granted">마이크 권한이 이미 허용되어 있습니다.</string>
+
+    <!-- 연결 테스트 -->
+    <string name="conn_checking">연결 확인 중…</string>
+    <string name="conn_ok">연결 성공 — 서버가 정상적으로 응답했습니다.</string>
+    <string name="conn_endpoint_missing">서버에 닿았지만 연결 확인용 엔드포인트(/api/v1/health)가 없습니다. 서버(래퍼) 업데이트가 필요합니다.</string>
+    <string name="conn_server_error">서버가 오류로 응답했습니다 (코드 %1$d).</string>
+    <string name="conn_network_error">연결 실패 — Tailscale이 켜져 있는지, 주소가 맞는지, 서버 컴퓨터가 켜져 있는지 확인해 주세요.</string>
+
+    <!-- 권한 · 상태 표시 -->
+    <string name="perm_allowed">허용됨</string>
+    <string name="perm_needed">허용 필요</string>
+    <string name="state_on">켜짐</string>
+    <string name="state_off">꺼짐</string>
+    <string name="a11y_off">꺼짐 (켜야 플로팅 버튼이 뜹니다)</string>
+    <string name="a11y_on_connected">켜짐 (연결됨)</string>
+    <string name="a11y_disconnected">연결 끊김 — 껐다가 다시 켜 주세요</string>
+    <string name="overlay_not_allowed">미허용 (접근성 오버레이 사용 시 필수는 아님)</string>
+    <string name="bt_allowed_old_android">허용됨 (구형 안드로이드)</string>
+    <string name="bt_needed_fallback">허용 필요 (없으면 폰 마이크로 녹음됩니다)</string>
+    <string name="perm_status_format">마이크: %1$s\n접근성 서비스: %2$s\n다른 앱 위에 표시: %3$s\n블루투스: %4$s\n자동 전송: %5$s\n블루투스 마이크 우선: %6$s\n플로팅 버튼 표시: %7$s</string>
+    <string name="last_source_bluetooth">블루투스 마이크</string>
+    <string name="last_source_phone">휴대폰 마이크</string>
+    <string name="last_source_none">아직 녹음 기록이 없습니다</string>
+
+    <!-- 서버 URL 정책 문구 -->
+    <string name="url_problem_empty">서버 주소가 설정되지 않았습니다. 말글 설정에서 서버 주소를 입력해 주세요.</string>
+    <string name="url_problem_malformed">서버 주소 형식이 올바르지 않습니다. 예: 100.64.0.1</string>
+    <string name="url_problem_not_tailnet">테일넷 주소만 사용할 수 있습니다. 서버 컴퓨터의 Tailscale 주소(100.64~100.127 대역 IP)나 *.ts.net 이름을 입력해 주세요.</string>
+
+    <!-- 로그 보내기 -->
+    <string name="toast_log_collect_failed">로그 수집에 실패했습니다</string>
+    <string name="toast_log_send_failed">로그 보내기에 실패했습니다</string>
+    <string name="log_guide_title">[말글 로그] 보내기</string>
+    <string name="log_guide_message">로그는 텔레그램 Sulhee Log 봇(@sulhee_log_bot)으로 보내 주세요.\n\n처음이라면 먼저 [봇 열기]를 눌러 봇을 열고 Start를 눌러 주세요. 봇을 열어 Start를 누르면 이후 공유 목록에 봇이 뜹니다.\n\n준비가 됐으면 [공유하기]를 눌러 공유 시트에서 봇 대화를 골라 보내 주세요. GitHub 계정이 있으면 [GitHub 이슈]로 남길 수도 있습니다.</string>
+    <string name="btn_share">공유하기</string>
+    <string name="btn_open_bot">봇 열기</string>
+    <string name="btn_github_issue">GitHub 이슈</string>
+    <string name="toast_open_bot_failed">봇을 열지 못했습니다</string>
+    <string name="toast_open_issue_failed">이슈 페이지를 열지 못했습니다</string>
+
+    <!-- 탭 바 -->
+    <string name="tab_dictation">받아쓰기</string>
+    <string name="tab_history">기록</string>
+    <string name="tab_settings">설정</string>
+
+    <!-- 플로팅 오버레이 -->
+    <string name="cd_record_button">받아쓰기 녹음 버튼</string>
+    <string name="cd_microphone">마이크</string>
+    <string name="cd_transcribing">전사 중</string>
+
+    <!-- 접근성 서비스 토스트 / 오류 -->
+    <string name="toast_cannot_start_recording">녹음을 시작할 수 없습니다.</string>
+    <string name="toast_recording_file_failed">녹음 파일 생성 실패</string>
+    <string name="error_recording_file_missing">녹음 파일이 없어 다시 전사할 수 없습니다</string>
+    <string name="error_processing">처리 중 오류: %1$s</string>
+    <string name="error_no_speech">음성이 인식되지 않았습니다</string>
+    <string name="toast_no_speech">음성이 인식되지 않았습니다.</string>
+    <string name="error_cannot_connect">서버에 연결할 수 없습니다</string>
+    <string name="toast_cannot_connect">서버에 연결할 수 없습니다.</string>
+    <string name="error_server">서버 오류 (%1$d)</string>
+    <string name="toast_server_error">서버 오류가 발생했습니다 (%1$d)</string>
+    <string name="toast_copied_to_clipboard">자동 삽입이 안 돼 클립보드에 복사했어요. 입력칸을 길게 눌러 붙여넣어 주세요.</string>
+    <string name="toast_a11y_lost_autosend">접근성 연결이 끊겨 자동 전송을 못 했어요. 설정에서 말글 접근성을 껐다가 다시 켜 주세요. 텍스트는 입력돼 있습니다.</string>
+    <string name="toast_sent">전송했어요</string>
+    <string name="toast_autosend_failed">자동 전송이 안 됐어요. 입력란의 내용을 확인해 주세요.</string>
+    <string name="toast_send_button_not_found">전송 버튼을 찾지 못했어요. 텍스트는 입력돼 있으니 보내기만 눌러 주세요.</string>
+    <string name="error_store_interrupted">앱이 중단돼 녹음 파일을 찾을 수 없습니다</string>
+</resources>

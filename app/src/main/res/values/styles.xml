@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 설희 시리즈 테마 (v0.8): 기본 Material Light에 시리즈 보라를 액센트로.
+     v0.8.8: 앱 자체 그라데이션 헤더가 있으므로 프레임워크 액션바를 없앤다.
+     targetSdk 35의 edge-to-edge 강제 환경에서 액션바가 콘텐츠 위로 겹쳐
+     설정 탭 첫 줄(버전 표기)이 반쯤 잘려 보이던 문제의 한 원인이다.
+     상태바·내비게이션바 인셋은 MainActivity가 루트 레이아웃 패딩으로 처리한다. -->
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#6D28D9</item>
+        <item name="android:windowBackground">#F6F4FB</item>
+    </style>
+</resources>

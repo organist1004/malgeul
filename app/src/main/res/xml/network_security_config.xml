@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  평문 HTTP 정책 (v0.2.24, 공개배포 설계메모 '문제 1').
+
+  말글 서버는 사용자 본인의 Tailscale 망(테일넷) 안에서만 동작한다.
+  테일넷 구간은 WireGuard로 암호화되므로 평문 HTTP를 허용하되, 그
+  허용 범위는 테일넷 주소로 한정해야 한다. 그런데 이 설정 파일은
+  CIDR(100.64.0.0/10) 표기를 쓸 수 없어 대역을 직접 적을 수 없다.
+
+  그래서 플랫폼 설정은 base 허용으로 두고, 실제 제한은 앱 코드가
+  담당한다: ServerUrlPolicy가 저장 시점과 요청 직전에 주소를 검증해
+  테일넷 대역 IP(100.64.0.0/10) 또는 *.ts.net 이름이 아니면 요청
+  자체를 만들지 않는다. 이 파일만 보고 "전 구간 허용"으로 오해하지
+  말 것 — 강제 지점은 ServerUrlPolicy와 WhisperApiClient다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

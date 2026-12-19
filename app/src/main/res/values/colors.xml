@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 설희 시리즈 공통 팔레트 (디자인 시안 확정, 2026-12-14).
+     키 컬러는 폴더싱크 아이콘 A안의 보라 #6D28D9. 말글·폴더싱크가
+     같은 값을 쓰며, 어느 한쪽만 바꾸지 않는다. -->
+<resources>
+    <color name="series_violet">#6D28D9</color>
+    <color name="series_violet_deep">#4C1D95</color>
+    <color name="series_violet_ink">#2A1650</color>
+    <color name="series_lav">#A78BFA</color>
+    <color name="series_lav_soft">#EDE9FE</color>
+    <color name="series_lav_bg">#F6F4FB</color>
+    <color name="series_ink">#211D33</color>
+    <color name="series_ink2">#6F6A8A</color>
+    <color name="series_line">#E4DEF3</color>
+    <color name="series_ok">#178A4C</color>
+    <color name="series_ok_bg">#E3F4EA</color>
+    <color name="series_warn">#B97A06</color>
+    <color name="series_warn_bg">#FBF0DA</color>
+    <color name="series_err">#C93A3A</color>
+    <color name="series_err_bg">#FBE7E7</color>
+    <color name="series_tab_inactive">#9A94B5</color>
+    <color name="series_white">#FFFFFF</color>
+</resources>
