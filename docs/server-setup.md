@@ -82,8 +82,9 @@ so it cannot be picked during installation today.
    (Settings → Accessibility → Malgeul). If Android shows a "restricted
    setting" block, open Malgeul's app info page, allow restricted settings
    from its menu, then enable the service again.
-3. Tap into any text field. Hold the floating microphone button, say a
-   sentence, and release. The text should appear in the field.
+3. Tap into any text field. Tap the floating microphone button once to
+   start recording, say a sentence, then tap it again to stop and send.
+   The text should appear in the field.
 
 ## Troubleshooting (action → situation → what to do)
 
@@ -92,7 +93,7 @@ so it cannot be picked during installation today.
   the wrapper, `~/Library/Logs/malgeul-whisper-server.log` for the engine).
   Running the script again is safe: finished steps are skipped and an
   interrupted model download resumes.
-- **You hold the button and speak, but transcription times out** → the server
+- **You record a sentence, but transcription times out** → the server
   is unreachable. Check, in order: Mac awake → Tailscale connected on both
   devices, same account → address in the app matches the Mac's current
   Tailscale address.
