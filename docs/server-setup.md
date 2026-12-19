@@ -48,9 +48,6 @@ script does everything:
 
 > **Note:** The app lets you choose a transcription model, but only the model
 > you select and download during server installation will work.
->
-> **참고:** 앱에서 전사 모델을 고를 수 있지만, 서버 설치 때 선택해 내려받은
-> 모델만 작동합니다.
 
 Pick one model to start. Turbo (`large-v3-turbo`) is the recommended default:
 fast, and accurate enough for everyday dictation. The full `large-v3` model is
