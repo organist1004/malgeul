@@ -89,9 +89,7 @@ Check that you downloaded it from the official Releases page before installing.
 
 ## Screenshots
 
-![Dictation](docs/screenshots/malgeul_dictation_public.png)
-![History](docs/screenshots/malgeul_history_public.jpg)
-![Settings](docs/screenshots/malgeul_settings_0811_public.jpg)
+<p><img src="docs/screenshots/malgeul_dictation_public.png" width="32%" alt="Dictation"> <img src="docs/screenshots/malgeul_history_public.jpg" width="32%" alt="History"> <img src="docs/screenshots/malgeul_settings_0811_public.jpg" width="32%" alt="Settings"></p>
 
 ## Support
 

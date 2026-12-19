@@ -79,9 +79,7 @@
 
 ## 스크린샷
 
-![받아쓰기](docs/screenshots/malgeul_dictation_public.png)
-![기록](docs/screenshots/malgeul_history_public.jpg)
-![설정](docs/screenshots/malgeul_settings_0811_public.jpg)
+<p><img src="docs/screenshots/malgeul_dictation_public.png" width="32%" alt="받아쓰기"> <img src="docs/screenshots/malgeul_history_public.jpg" width="32%" alt="기록"> <img src="docs/screenshots/malgeul_settings_0811_public.jpg" width="32%" alt="설정"></p>
 
 ## 후원
 
