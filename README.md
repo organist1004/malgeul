@@ -11,7 +11,9 @@ Dictate into any Android app with a floating microphone button — transcribed b
 ## How it works
 
 1. A floating microphone button appears over the app you are typing in.
-2. Hold the button and speak; release to finish.
+2. Tap the button to start recording — it keeps recording after you lift
+   your finger. Tap again to stop and send. (While recording, a long
+   press cancels without sending.)
 3. The recording is sent over your private [Tailscale](https://tailscale.com)
    network to a transcription server running on your own Mac.
 4. The transcribed text is pasted into the focused text field.
@@ -52,7 +54,8 @@ Check that you downloaded it from the official Releases page before installing.
    - If Android blocks the accessibility toggle with a "restricted setting"
      message, open the app info page for Malgeul, use the menu to allow
      restricted settings, then enable the service again.
-4. Tap into any text field, hold the floating button, speak, and release.
+4. Tap into any text field, tap the floating button to start recording,
+   speak, then tap the button again to stop and send.
 
 ## Features
 
