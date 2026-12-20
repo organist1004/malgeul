@@ -14,6 +14,17 @@ launchctl kickstart, waits for port 8002 to answer, then proxies. A reaper
 thread stops the Regular server after IDLE_UNLOAD_SECONDS of no Regular use
 so its ~1.1 GB model leaves memory. The Turbo path never touches this logic.
 
+Cohere routing: a model value containing "cohere" goes to the Cohere
+Transcribe 2.0 service on port 8003 (cohere_server.py, transformers on
+MPS, model loaded on demand). Like Regular, the Cohere service is
+started via its LaunchAgent (the "cohere" label) when a Cohere request
+arrives and is unloaded by the same idle reaper. The reaper never
+unloads the on-demand server (Regular or Cohere) of the model family
+most recently transcribed with: the selected model stays resident and
+only becomes eligible for unload after the selection moves to another
+family and its idle window then expires. Cohere has no prompt input,
+so the prompt hint only affects the Whisper paths.
+
 Self-heal (added 2026-11-13): a whisper-server process can stay alive with
 its Metal backend wedged in an error state after a GPU out-of-memory failure
 (seen 2026-11-13: every encode failed, wrapper returned 502, process never
@@ -38,9 +49,9 @@ wrapper. Differences from the original single-user build:
   are derived from the current user's home directory.
 - GET /api/v1/health is implemented (see the health endpoint spec):
   a light liveness answer for the app's connection test.
-- A request for the "cohere" model gets a clear error: the Cohere
-  inference path is not part of this server build yet, instead of
-  silently falling back to the Turbo server.
+- A request for the "cohere" model is routed to the Cohere
+  Transcribe 2.0 service (port 8003) when that model was installed,
+  instead of silently falling back to the Turbo server.
 
 Model parsing fix (2026-11-15): the old strict regex
 (name="model"\\r\\n\\r\\n<value>) never matched real app requests, because
@@ -81,6 +92,7 @@ INSTALLED_MODELS = [m.strip() for m in
                     if m.strip()]
 UPSTREAM_TURBO = "http://127.0.0.1:8001/inference"
 UPSTREAM_REGULAR = "http://127.0.0.1:8002/inference"
+UPSTREAM_COHERE = "http://127.0.0.1:8003/inference"
 UPSTREAM_TIMEOUT = 180  # seconds
 
 REGULAR_HOST = "127.0.0.1"
@@ -90,6 +102,12 @@ REGULAR_LABEL = os.environ.get("MALGEUL_REGULAR_LABEL",
 IDLE_UNLOAD_SECONDS = 600
 REGULAR_READY_TIMEOUT = 60  # seconds to wait for a cold Regular start
 REAPER_INTERVAL = 30  # seconds between idle checks
+
+COHERE_HOST = "127.0.0.1"
+COHERE_PORT = 8003
+COHERE_LABEL = os.environ.get("MALGEUL_COHERE_LABEL",
+                              "com.malgeul.cohere-server")
+COHERE_READY_TIMEOUT = 240  # cold start loads a 4.3 GB model onto MPS
 
 _MODEL_VALUE_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')
 
@@ -212,16 +230,11 @@ def multipart_field_value(parts, field_name):
 
 
 def pick_upstream(body, content_type=""):
-    """Return (upstream_url, model_value) for a multipart request body.
-
-    A "cohere" request returns upstream None: this server build has no
-    Cohere inference path yet, and silently transcribing it with the
-    Turbo server would hide that from the user.
-    """
+    """Return (upstream_url, model_value) for a multipart request body."""
     parts = parse_multipart_parts(body, content_type)
     value = multipart_field_value(parts, "model")
-    if value == "cohere":
-        return None, value
+    if "cohere" in value:
+        return UPSTREAM_COHERE, value
     if "regular" in value or "large-v3" in value:
         return UPSTREAM_REGULAR, value
     return UPSTREAM_TURBO, value
@@ -396,27 +409,107 @@ def ensure_regular_ready():
         return False
 
 
+_cohere_start_lock = threading.Lock()
+_cohere_use_lock = threading.Lock()
+_last_cohere_use = 0.0  # time.monotonic() of the last successful Cohere use
+
+# The model family of the most recent successful transcription. Per the
+# agreed design the selected model stays resident: the idle reaper never
+# unloads the on-demand server of the currently selected family.
+_selected_lock = threading.Lock()
+_selected_family = None
+
+
+def _note_selected_family(family):
+    global _selected_family
+    with _selected_lock:
+        _selected_family = family
+
+
+def _get_selected_family():
+    with _selected_lock:
+        return _selected_family
+
+
+def _note_cohere_use():
+    global _last_cohere_use
+    with _cohere_use_lock:
+        _last_cohere_use = time.monotonic()
+
+
+def _cohere_target():
+    return "gui/%d/%s" % (os.getuid(), COHERE_LABEL)
+
+
+def ensure_cohere_ready():
+    """Start the Cohere service if needed and wait until port 8003 answers.
+
+    Mirrors ensure_regular_ready, plus a bootstrap fallback: a fresh
+    install may not have the agent loaded yet, and kickstart alone
+    fails in that state. Serialized so concurrent Cohere requests
+    share one cold start.
+    """
+    with _cohere_start_lock:
+        if _port_open(COHERE_HOST, COHERE_PORT):
+            _note_cohere_use()
+            return True
+        log("cohere server is down; kickstarting %s" % COHERE_LABEL)
+        rc, out = _launchctl("kickstart", _cohere_target())
+        log("cohere kickstart rc=%d %s" % (rc, out[:200]))
+        if rc != 0:
+            rc, out = _launchctl("bootstrap", "gui/%d" % os.getuid(), COHERE_PLIST)
+            log("cohere bootstrap rc=%d %s" % (rc, out[:200]))
+            rc, out = _launchctl("kickstart", _cohere_target())
+            log("cohere kickstart(2) rc=%d %s" % (rc, out[:200]))
+        if _wait_serving(COHERE_HOST, COHERE_PORT, COHERE_READY_TIMEOUT):
+            log("cohere server is up")
+            _note_cohere_use()
+            return True
+        log("cohere server did not come up within %ds" % COHERE_READY_TIMEOUT)
+        return False
+
+
 def _idle_reaper():
-    """Stop the Regular server after IDLE_UNLOAD_SECONDS without Regular use."""
-    global _last_regular_use
+    """Stop the Regular and Cohere servers after IDLE_UNLOAD_SECONDS idle.
+
+    Each server is checked independently on every pass: a server that
+    was never used, or is still inside its idle window, is left alone.
+    Exception: the server of the currently selected model family (see
+    _selected_family) is kept resident; it becomes eligible for unload
+    only after the selection moves to another family and its idle
+    window then expires.
+    """
+    global _last_regular_use, _last_cohere_use
     while True:
         time.sleep(REAPER_INTERVAL)
         with _regular_use_lock:
             last = _last_regular_use
-        if last <= 0:
-            continue
-        idle = time.monotonic() - last
-        if idle < IDLE_UNLOAD_SECONDS:
-            continue
-        if not _regular_port_open():
-            with _regular_use_lock:
-                _last_regular_use = 0.0
-            continue
-        rc, out = _launchctl("kill", "SIGTERM", _launchd_target())
-        log("idle unload: regular server stopped after %ds idle (kill rc=%d %s)"
-            % (int(idle), rc, out[:200]))
-        with _regular_use_lock:
-            _last_regular_use = 0.0
+        if last > 0 and _get_selected_family() != "regular":
+            idle = time.monotonic() - last
+            if idle >= IDLE_UNLOAD_SECONDS:
+                if not _regular_port_open():
+                    with _regular_use_lock:
+                        _last_regular_use = 0.0
+                else:
+                    rc, out = _launchctl("kill", "SIGTERM", _launchd_target())
+                    log("idle unload: regular server stopped after %ds idle (kill rc=%d %s)"
+                        % (int(idle), rc, out[:200]))
+                    with _regular_use_lock:
+                        _last_regular_use = 0.0
+        with _cohere_use_lock:
+            clast = _last_cohere_use
+        if clast > 0 and _get_selected_family() != "cohere":
+            cidle = time.monotonic() - clast
+            if cidle >= IDLE_UNLOAD_SECONDS:
+                if not _port_open(COHERE_HOST, COHERE_PORT):
+                    with _cohere_use_lock:
+                        _last_cohere_use = 0.0
+                else:
+                    rc, out = _launchctl("kill", "SIGTERM", _cohere_target())
+                    log("idle unload: cohere server stopped after %ds idle (kill rc=%d %s)"
+                        % (int(cidle), rc, out[:200]))
+                    with _cohere_use_lock:
+                        _last_cohere_use = 0.0
 
 
 TURBO_HOST = "127.0.0.1"
@@ -426,13 +519,15 @@ TURBO_LABEL = os.environ.get("MALGEUL_TURBO_LABEL",
 _LAUNCH_AGENTS_DIR = os.path.expanduser("~/Library/LaunchAgents")
 TURBO_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, TURBO_LABEL + ".plist")
 REGULAR_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, REGULAR_LABEL + ".plist")
+COHERE_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, COHERE_LABEL + ".plist")
 HEAL_COOLDOWN_SECONDS = 60
 HEAL_READY_TIMEOUT = 30  # seconds to wait for a restarted server
 
 _heal_lock = threading.Lock()
 # Init to -cooldown so the first heal after a wrapper start is never blocked,
 # whatever the monotonic clock happens to read at that moment.
-_last_heal = {"turbo": -HEAL_COOLDOWN_SECONDS, "regular": -HEAL_COOLDOWN_SECONDS}
+_last_heal = {"turbo": -HEAL_COOLDOWN_SECONDS, "regular": -HEAL_COOLDOWN_SECONDS,
+              "cohere": -HEAL_COOLDOWN_SECONDS}
 
 
 def _port_open(host, port):
@@ -546,18 +641,17 @@ class Handler(BaseHTTPRequestHandler):
         body = inject_prompt(body, content_type)
         upstream, model_value = pick_upstream(body, content_type)
         log("model=%r -> upstream %s" % (model_value, upstream))
-        if upstream is None:
-            self._error(502, "the Cohere model is not available on this "
-                             "server — the server was installed with a "
-                             "Whisper model; pick that model in the app")
-            return
         body, content_type, prep_error = prepare_upstream_body(body, content_type)
         if prep_error:
             self._error(502, prep_error)
             return
         is_regular = upstream == UPSTREAM_REGULAR
+        is_cohere = upstream == UPSTREAM_COHERE
         if is_regular and not ensure_regular_ready():
             self._error(502, "regular server failed to start")
+            return
+        if is_cohere and not ensure_cohere_ready():
+            self._error(502, "cohere server failed to start")
             return
         start = time.time()
         ok, data = _fetch_upstream(upstream, body, content_type)
@@ -566,6 +660,9 @@ class Handler(BaseHTTPRequestHandler):
             if is_regular:
                 healed = heal_upstream("regular", REGULAR_HOST, REGULAR_PORT,
                                         REGULAR_LABEL, REGULAR_PLIST)
+            elif is_cohere:
+                healed = heal_upstream("cohere", COHERE_HOST, COHERE_PORT,
+                                        COHERE_LABEL, COHERE_PLIST)
             else:
                 healed = heal_upstream("turbo", TURBO_HOST, TURBO_PORT,
                                         TURBO_LABEL, TURBO_PLIST)
@@ -583,6 +680,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if is_regular:
             _note_regular_use()
+        if is_cohere:
+            _note_cohere_use()
+        _note_selected_family(
+            "cohere" if is_cohere else "regular" if is_regular else "turbo")
         self._send_json(200, {
             "status": "success",
             "text": text,
@@ -596,7 +697,8 @@ class Handler(BaseHTTPRequestHandler):
             # model loading, no self-heal — just whether an upstream
             # port answers, reported in the body.
             upstream_ok = (_port_open(TURBO_HOST, TURBO_PORT)
-                           or _port_open(REGULAR_HOST, REGULAR_PORT))
+                           or _port_open(REGULAR_HOST, REGULAR_PORT)
+                           or _port_open(COHERE_HOST, COHERE_PORT))
             self._send_json(200, {
                 "status": "ok",
                 "service": "malgeul-wrapper",
@@ -611,8 +713,8 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=_idle_reaper, daemon=True).start()
     server = ThreadingHTTPServer((BIND_HOST, BIND_PORT), Handler)
-    log("listening on %s:%d, turbo %s, regular %s (on-demand, idle unload %ds)"
-        % (BIND_HOST, BIND_PORT, UPSTREAM_TURBO, UPSTREAM_REGULAR, IDLE_UNLOAD_SECONDS))
+    log("listening on %s:%d, turbo %s, regular %s, cohere %s (on-demand, idle unload %ds)"
+        % (BIND_HOST, BIND_PORT, UPSTREAM_TURBO, UPSTREAM_REGULAR, UPSTREAM_COHERE, IDLE_UNLOAD_SECONDS))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

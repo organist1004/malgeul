@@ -5,7 +5,8 @@
 #
 # 이 스크립트 하나로 설치가 끝납니다:
 #   0. 중요 알림 확인 + 사전 점검 (macOS, Homebrew, Tailscale, 절전 설정)
-#   1. 전사 엔진(whisper-server) 설치 — Homebrew
+#   1. 전사 엔진 설치 — Whisper 모델은 whisper-server(Homebrew),
+#      Cohere 모델은 전용 Python 실행 환경(venv)에 torch·transformers
 #   2. 래퍼(라우팅·자가복구 프록시) 설치 — 이 스크립트 안에 포함돼 있습니다
 #   3. 모델 선택 → 다운로드 → 용량·SHA-256 검증
 #   4. LaunchAgent 등록 (로그인하면 자동 실행)
@@ -14,8 +15,9 @@
 #
 # 전제: 폰 앱만으로는 전사가 안 됩니다. 전사는 이 컴퓨터(서버)가 합니다.
 #
-# 모델 파일 정보(파일명·용량·SHA-256)는 whisper.cpp 공식 Hugging Face
-# 저장소(ggerganov/whisper.cpp)의 실제 파일 값입니다.
+# 모델 파일 정보(파일명·용량·SHA-256)는 공식 Hugging Face 저장소의
+# 실제 파일 값입니다 (Whisper: ggerganov/whisper.cpp,
+# Cohere: CohereLabs/cohere-transcribe-2.0, 라이선스 Apache-2.0).
 #
 # =============================================================================
 
@@ -27,18 +29,22 @@ set -euo pipefail
 WRAPPER_PORT=8000            # 래퍼가 Tailscale 주소에 바인드하는 포트
 TURBO_PORT=8001              # whisper-server (Turbo, 상시) — 래퍼 내부용
 REGULAR_PORT=8002            # whisper-server (Large-v3, 온디맨드) — 래퍼 내부용
+COHERE_PORT=8003             # Cohere 전사 서비스 (온디맨드) — 래퍼 내부용
 
 INSTALL_DIR="$HOME/Library/Application Support/MalgeulServer"
 MODEL_DIR="$INSTALL_DIR/models"
 BIN_DIR="$INSTALL_DIR/bin"
+COHERE_VENV_DIR="$INSTALL_DIR/cohere-venv"
 LOG_DIR="$HOME/Library/Logs"
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
 
 LABEL_WRAPPER="com.malgeul.whisper-wrapper"
 LABEL_TURBO="com.malgeul.whisper-server"
 LABEL_REGULAR="com.malgeul.whisper-server-regular"
+LABEL_COHERE="com.malgeul.cohere-server"
 
 HF_BASE="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+HF_COHERE_BASE="https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/main"
 BREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
 say()  { printf '%s\n' "$*"; }
@@ -241,10 +247,11 @@ install_tools() {
 # =============================================================================
 # 2. 래퍼 설치
 #    래퍼의 역할: 폰 앱의 POST /api/v1/transcribe 를 받아 모델 값으로
-#    whisper-server(8001/8002)에 라우팅, Large-v3 온디맨드 기동,
-#    upstream 실패 시 LaunchAgent kickstart 자가복구, m4a→WAV 트랜스코딩,
-#    GET /api/v1/health 응답. 래퍼 본문은 이 스크립트 안에 들어 있어
-#    따로 내려받을 필요가 없습니다.
+#    whisper-server(8001/8002)·Cohere 서비스(8003)에 라우팅,
+#    Large-v3·Cohere 온디맨드 기동, upstream 실패 시 LaunchAgent
+#    kickstart 자가복구, m4a→WAV 트랜스코딩, GET /api/v1/health 응답.
+#    래퍼 본문은 이 스크립트 안에 들어 있어 따로 내려받을 필요가
+#    없습니다.
 # =============================================================================
 install_wrapper() {
   say ""
@@ -267,6 +274,17 @@ RunAtLoad/KeepAlive. When a Regular request arrives, the wrapper starts it via
 launchctl kickstart, waits for port 8002 to answer, then proxies. A reaper
 thread stops the Regular server after IDLE_UNLOAD_SECONDS of no Regular use
 so its ~1.1 GB model leaves memory. The Turbo path never touches this logic.
+
+Cohere routing: a model value containing "cohere" goes to the Cohere
+Transcribe 2.0 service on port 8003 (cohere_server.py, transformers on
+MPS, model loaded on demand). Like Regular, the Cohere service is
+started via its LaunchAgent (the "cohere" label) when a Cohere request
+arrives and is unloaded by the same idle reaper. The reaper never
+unloads the on-demand server (Regular or Cohere) of the model family
+most recently transcribed with: the selected model stays resident and
+only becomes eligible for unload after the selection moves to another
+family and its idle window then expires. Cohere has no prompt input,
+so the prompt hint only affects the Whisper paths.
 
 Self-heal (added 2026-11-13): a whisper-server process can stay alive with
 its Metal backend wedged in an error state after a GPU out-of-memory failure
@@ -292,9 +310,9 @@ wrapper. Differences from the original single-user build:
   are derived from the current user's home directory.
 - GET /api/v1/health is implemented (see the health endpoint spec):
   a light liveness answer for the app's connection test.
-- A request for the "cohere" model gets a clear error: the Cohere
-  inference path is not part of this server build yet, instead of
-  silently falling back to the Turbo server.
+- A request for the "cohere" model is routed to the Cohere
+  Transcribe 2.0 service (port 8003) when that model was installed,
+  instead of silently falling back to the Turbo server.
 
 Model parsing fix (2026-11-15): the old strict regex
 (name="model"\\r\\n\\r\\n<value>) never matched real app requests, because
@@ -335,6 +353,7 @@ INSTALLED_MODELS = [m.strip() for m in
                     if m.strip()]
 UPSTREAM_TURBO = "http://127.0.0.1:8001/inference"
 UPSTREAM_REGULAR = "http://127.0.0.1:8002/inference"
+UPSTREAM_COHERE = "http://127.0.0.1:8003/inference"
 UPSTREAM_TIMEOUT = 180  # seconds
 
 REGULAR_HOST = "127.0.0.1"
@@ -344,6 +363,12 @@ REGULAR_LABEL = os.environ.get("MALGEUL_REGULAR_LABEL",
 IDLE_UNLOAD_SECONDS = 600
 REGULAR_READY_TIMEOUT = 60  # seconds to wait for a cold Regular start
 REAPER_INTERVAL = 30  # seconds between idle checks
+
+COHERE_HOST = "127.0.0.1"
+COHERE_PORT = 8003
+COHERE_LABEL = os.environ.get("MALGEUL_COHERE_LABEL",
+                              "com.malgeul.cohere-server")
+COHERE_READY_TIMEOUT = 240  # cold start loads a 4.3 GB model onto MPS
 
 _MODEL_VALUE_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')
 
@@ -466,16 +491,11 @@ def multipart_field_value(parts, field_name):
 
 
 def pick_upstream(body, content_type=""):
-    """Return (upstream_url, model_value) for a multipart request body.
-
-    A "cohere" request returns upstream None: this server build has no
-    Cohere inference path yet, and silently transcribing it with the
-    Turbo server would hide that from the user.
-    """
+    """Return (upstream_url, model_value) for a multipart request body."""
     parts = parse_multipart_parts(body, content_type)
     value = multipart_field_value(parts, "model")
-    if value == "cohere":
-        return None, value
+    if "cohere" in value:
+        return UPSTREAM_COHERE, value
     if "regular" in value or "large-v3" in value:
         return UPSTREAM_REGULAR, value
     return UPSTREAM_TURBO, value
@@ -650,27 +670,107 @@ def ensure_regular_ready():
         return False
 
 
+_cohere_start_lock = threading.Lock()
+_cohere_use_lock = threading.Lock()
+_last_cohere_use = 0.0  # time.monotonic() of the last successful Cohere use
+
+# The model family of the most recent successful transcription. Per the
+# agreed design the selected model stays resident: the idle reaper never
+# unloads the on-demand server of the currently selected family.
+_selected_lock = threading.Lock()
+_selected_family = None
+
+
+def _note_selected_family(family):
+    global _selected_family
+    with _selected_lock:
+        _selected_family = family
+
+
+def _get_selected_family():
+    with _selected_lock:
+        return _selected_family
+
+
+def _note_cohere_use():
+    global _last_cohere_use
+    with _cohere_use_lock:
+        _last_cohere_use = time.monotonic()
+
+
+def _cohere_target():
+    return "gui/%d/%s" % (os.getuid(), COHERE_LABEL)
+
+
+def ensure_cohere_ready():
+    """Start the Cohere service if needed and wait until port 8003 answers.
+
+    Mirrors ensure_regular_ready, plus a bootstrap fallback: a fresh
+    install may not have the agent loaded yet, and kickstart alone
+    fails in that state. Serialized so concurrent Cohere requests
+    share one cold start.
+    """
+    with _cohere_start_lock:
+        if _port_open(COHERE_HOST, COHERE_PORT):
+            _note_cohere_use()
+            return True
+        log("cohere server is down; kickstarting %s" % COHERE_LABEL)
+        rc, out = _launchctl("kickstart", _cohere_target())
+        log("cohere kickstart rc=%d %s" % (rc, out[:200]))
+        if rc != 0:
+            rc, out = _launchctl("bootstrap", "gui/%d" % os.getuid(), COHERE_PLIST)
+            log("cohere bootstrap rc=%d %s" % (rc, out[:200]))
+            rc, out = _launchctl("kickstart", _cohere_target())
+            log("cohere kickstart(2) rc=%d %s" % (rc, out[:200]))
+        if _wait_serving(COHERE_HOST, COHERE_PORT, COHERE_READY_TIMEOUT):
+            log("cohere server is up")
+            _note_cohere_use()
+            return True
+        log("cohere server did not come up within %ds" % COHERE_READY_TIMEOUT)
+        return False
+
+
 def _idle_reaper():
-    """Stop the Regular server after IDLE_UNLOAD_SECONDS without Regular use."""
-    global _last_regular_use
+    """Stop the Regular and Cohere servers after IDLE_UNLOAD_SECONDS idle.
+
+    Each server is checked independently on every pass: a server that
+    was never used, or is still inside its idle window, is left alone.
+    Exception: the server of the currently selected model family (see
+    _selected_family) is kept resident; it becomes eligible for unload
+    only after the selection moves to another family and its idle
+    window then expires.
+    """
+    global _last_regular_use, _last_cohere_use
     while True:
         time.sleep(REAPER_INTERVAL)
         with _regular_use_lock:
             last = _last_regular_use
-        if last <= 0:
-            continue
-        idle = time.monotonic() - last
-        if idle < IDLE_UNLOAD_SECONDS:
-            continue
-        if not _regular_port_open():
-            with _regular_use_lock:
-                _last_regular_use = 0.0
-            continue
-        rc, out = _launchctl("kill", "SIGTERM", _launchd_target())
-        log("idle unload: regular server stopped after %ds idle (kill rc=%d %s)"
-            % (int(idle), rc, out[:200]))
-        with _regular_use_lock:
-            _last_regular_use = 0.0
+        if last > 0 and _get_selected_family() != "regular":
+            idle = time.monotonic() - last
+            if idle >= IDLE_UNLOAD_SECONDS:
+                if not _regular_port_open():
+                    with _regular_use_lock:
+                        _last_regular_use = 0.0
+                else:
+                    rc, out = _launchctl("kill", "SIGTERM", _launchd_target())
+                    log("idle unload: regular server stopped after %ds idle (kill rc=%d %s)"
+                        % (int(idle), rc, out[:200]))
+                    with _regular_use_lock:
+                        _last_regular_use = 0.0
+        with _cohere_use_lock:
+            clast = _last_cohere_use
+        if clast > 0 and _get_selected_family() != "cohere":
+            cidle = time.monotonic() - clast
+            if cidle >= IDLE_UNLOAD_SECONDS:
+                if not _port_open(COHERE_HOST, COHERE_PORT):
+                    with _cohere_use_lock:
+                        _last_cohere_use = 0.0
+                else:
+                    rc, out = _launchctl("kill", "SIGTERM", _cohere_target())
+                    log("idle unload: cohere server stopped after %ds idle (kill rc=%d %s)"
+                        % (int(cidle), rc, out[:200]))
+                    with _cohere_use_lock:
+                        _last_cohere_use = 0.0
 
 
 TURBO_HOST = "127.0.0.1"
@@ -680,13 +780,15 @@ TURBO_LABEL = os.environ.get("MALGEUL_TURBO_LABEL",
 _LAUNCH_AGENTS_DIR = os.path.expanduser("~/Library/LaunchAgents")
 TURBO_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, TURBO_LABEL + ".plist")
 REGULAR_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, REGULAR_LABEL + ".plist")
+COHERE_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, COHERE_LABEL + ".plist")
 HEAL_COOLDOWN_SECONDS = 60
 HEAL_READY_TIMEOUT = 30  # seconds to wait for a restarted server
 
 _heal_lock = threading.Lock()
 # Init to -cooldown so the first heal after a wrapper start is never blocked,
 # whatever the monotonic clock happens to read at that moment.
-_last_heal = {"turbo": -HEAL_COOLDOWN_SECONDS, "regular": -HEAL_COOLDOWN_SECONDS}
+_last_heal = {"turbo": -HEAL_COOLDOWN_SECONDS, "regular": -HEAL_COOLDOWN_SECONDS,
+              "cohere": -HEAL_COOLDOWN_SECONDS}
 
 
 def _port_open(host, port):
@@ -800,18 +902,17 @@ class Handler(BaseHTTPRequestHandler):
         body = inject_prompt(body, content_type)
         upstream, model_value = pick_upstream(body, content_type)
         log("model=%r -> upstream %s" % (model_value, upstream))
-        if upstream is None:
-            self._error(502, "the Cohere model is not available on this "
-                             "server — the server was installed with a "
-                             "Whisper model; pick that model in the app")
-            return
         body, content_type, prep_error = prepare_upstream_body(body, content_type)
         if prep_error:
             self._error(502, prep_error)
             return
         is_regular = upstream == UPSTREAM_REGULAR
+        is_cohere = upstream == UPSTREAM_COHERE
         if is_regular and not ensure_regular_ready():
             self._error(502, "regular server failed to start")
+            return
+        if is_cohere and not ensure_cohere_ready():
+            self._error(502, "cohere server failed to start")
             return
         start = time.time()
         ok, data = _fetch_upstream(upstream, body, content_type)
@@ -820,6 +921,9 @@ class Handler(BaseHTTPRequestHandler):
             if is_regular:
                 healed = heal_upstream("regular", REGULAR_HOST, REGULAR_PORT,
                                         REGULAR_LABEL, REGULAR_PLIST)
+            elif is_cohere:
+                healed = heal_upstream("cohere", COHERE_HOST, COHERE_PORT,
+                                        COHERE_LABEL, COHERE_PLIST)
             else:
                 healed = heal_upstream("turbo", TURBO_HOST, TURBO_PORT,
                                         TURBO_LABEL, TURBO_PLIST)
@@ -837,6 +941,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if is_regular:
             _note_regular_use()
+        if is_cohere:
+            _note_cohere_use()
+        _note_selected_family(
+            "cohere" if is_cohere else "regular" if is_regular else "turbo")
         self._send_json(200, {
             "status": "success",
             "text": text,
@@ -850,7 +958,8 @@ class Handler(BaseHTTPRequestHandler):
             # model loading, no self-heal — just whether an upstream
             # port answers, reported in the body.
             upstream_ok = (_port_open(TURBO_HOST, TURBO_PORT)
-                           or _port_open(REGULAR_HOST, REGULAR_PORT))
+                           or _port_open(REGULAR_HOST, REGULAR_PORT)
+                           or _port_open(COHERE_HOST, COHERE_PORT))
             self._send_json(200, {
                 "status": "ok",
                 "service": "malgeul-wrapper",
@@ -865,8 +974,8 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=_idle_reaper, daemon=True).start()
     server = ThreadingHTTPServer((BIND_HOST, BIND_PORT), Handler)
-    log("listening on %s:%d, turbo %s, regular %s (on-demand, idle unload %ds)"
-        % (BIND_HOST, BIND_PORT, UPSTREAM_TURBO, UPSTREAM_REGULAR, IDLE_UNLOAD_SECONDS))
+    log("listening on %s:%d, turbo %s, regular %s, cohere %s (on-demand, idle unload %ds)"
+        % (BIND_HOST, BIND_PORT, UPSTREAM_TURBO, UPSTREAM_REGULAR, UPSTREAM_COHERE, IDLE_UNLOAD_SECONDS))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -880,15 +989,258 @@ MALGEUL_WRAPPER_PY_EOF
 }
 
 # =============================================================================
+# 2-1. Cohere 전사 서비스 설치 (Cohere 모델을 고른 경우만 실행)
+#    cohere_server.py는 Cohere Transcribe 2.0을 127.0.0.1:8003에서
+#    whisper-server와 같은 모양의 /inference로 제공하는 서비스입니다.
+#    래퍼와 마찬가지로 본문이 이 스크립트 안에 들어 있습니다.
+#    실행에는 아래 3-1 단계가 만드는 전용 venv(cohere-venv)를 씁니다.
+# =============================================================================
+install_cohere_server() {
+  say ""
+  say "── Cohere 전사 서비스 설치 ────────────────────"
+  mkdir -p "$BIN_DIR"
+
+  cat > "$BIN_DIR/cohere_server.py" <<'MALGEUL_COHERE_PY_EOF'
+#!/usr/bin/env python3
+"""Cohere Transcribe 2.0 inference service for the Malgeul wrapper.
+
+Binds 127.0.0.1:8003 and exposes a whisper-server-shaped endpoint:
+  POST /inference  (multipart: file=<wav>, optional language field)
+    -> {"text": ..., "language": ...}
+  GET  /           -> 200 (the wrapper's readiness probe)
+
+The model loads once at startup and stays resident. The wrapper starts
+this service on demand through its LaunchAgent and unloads it after an
+idle period, the same pattern as the Regular whisper-server: the
+selected model stays loaded while it is the selected one and only
+becomes eligible for unload after the selection changes.
+
+Transcription uses transcript_mode="clean", the model card's dictation
+mode (fillers and repetitions removed). Language: an explicit request
+language wins; otherwise the model auto-detects. Auto-detection emits
+no language label, so the response language is the request language or
+a script-based guess (Hangul -> ko, otherwise en).
+
+The Whisper "prompt" hint field is accepted and ignored: Cohere
+Transcribe has no prompt input.
+
+Runs on the dedicated Cohere virtualenv the install script creates
+(torch + transformers). The model directory comes from the
+MALGEUL_COHERE_MODEL_DIR environment variable when set, and otherwise
+defaults to the "models/cohere-transcribe-2.0" folder next to this
+file's install location.
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+import torch
+from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
+
+MODEL_DIR = os.environ.get(
+    "MALGEUL_COHERE_MODEL_DIR",
+    os.path.normpath(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..", "models", "cohere-transcribe-2.0")))
+BIND_HOST = "127.0.0.1"
+BIND_PORT = 8003
+TRANSCRIPT_MODE = "clean"
+SUPPORTED_LANGUAGES = (
+    "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko",
+    "nl", "pl", "pt", "vi", "zh",
+)
+
+
+def log(msg):
+    sys.stderr.write("[cohere %s] %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    sys.stderr.flush()
+
+
+def _extract_boundary(content_type):
+    m = re.search(r'boundary=(?:"([^"]+)"|([^;]+))', content_type or "")
+    if not m:
+        return None
+    return (m.group(1) or m.group(2)).strip().encode("utf-8", "replace")
+
+
+def parse_multipart_parts(body, content_type):
+    """Boundary-based multipart split (same logic as the wrapper's)."""
+    boundary = _extract_boundary(content_type)
+    if boundary is None:
+        return None
+    delimiter = b"--" + boundary
+    parts = []
+    for chunk in body.split(delimiter):
+        if not chunk or chunk.startswith(b"--"):
+            continue
+        if chunk.startswith(b"\r\n"):
+            chunk = chunk[2:]
+        if chunk.endswith(b"\r\n"):
+            chunk = chunk[:-2]
+        head, sep, content = chunk.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        headers = {}
+        for line in head.split(b"\r\n"):
+            key, _, value = line.partition(b":")
+            headers[key.strip().lower().decode("utf-8", "replace")] = \
+                value.strip().decode("utf-8", "replace")
+        disposition = headers.get("content-disposition", "")
+        name_m = re.search(r'(?:^|;)\s*name="([^"]+)"', disposition)
+        file_m = re.search(r'(?:^|;)\s*filename="([^"]*)"', disposition)
+        parts.append({
+            "name": name_m.group(1) if name_m else None,
+            "filename": file_m.group(1) if file_m else None,
+            "content_type": headers.get("content-type", ""),
+            "content": content,
+        })
+    return parts
+
+
+def _field(parts, name):
+    for part in parts or []:
+        if part["name"] == name and part["filename"] is None:
+            return part["content"].decode("utf-8", "replace").strip()
+    return ""
+
+
+def _guess_language(text):
+    hangul = sum(1 for ch in text if "\uac00" <= ch <= "\ud7a3")
+    return "ko" if hangul > 0 else "en"
+
+
+log("loading processor and model from %s" % MODEL_DIR)
+_t0 = time.time()
+PROCESSOR = AutoProcessor.from_pretrained(MODEL_DIR)
+if torch.backends.mps.is_available():
+    DEVICE = torch.device("mps")
+elif torch.cuda.is_available():
+    DEVICE = torch.device("cuda")
+else:
+    DEVICE = torch.device("cpu")
+MODEL = AutoModelForSpeechSeq2Seq.from_pretrained(MODEL_DIR, dtype=torch.bfloat16)
+MODEL = MODEL.to(DEVICE)
+MODEL.eval()
+log("model ready on %s (dtype %s) in %.1fs" % (DEVICE, MODEL.dtype, time.time() - _t0))
+
+_GENERATE_LOCK = threading.Lock()
+
+
+def transcribe(wav_bytes, language):
+    """Run one transcription; returns (text, response_language)."""
+    lang = language if language in SUPPORTED_LANGUAGES else None
+    suffix = ".wav"
+    fd, path = tempfile.mkstemp(suffix=suffix, prefix="cohere_audio_")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(wav_bytes)
+        inputs = PROCESSOR.apply_transcription_request(
+            path, language=lang, transcript_mode=TRANSCRIPT_MODE)
+        inputs = inputs.to(DEVICE, dtype=MODEL.dtype)
+        chunk_index = inputs.get("audio_chunk_index") if hasattr(inputs, "get") else None
+        with _GENERATE_LOCK:
+            with torch.inference_mode():
+                outputs = MODEL.generate(**inputs)
+        texts = PROCESSOR.decode(
+            outputs, skip_special_tokens=True, audio_chunk_index=chunk_index)
+        text = (texts[0] if texts else "").strip()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    return text, (lang or _guess_language(text))
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CohereServer/1.0"
+
+    def log_message(self, fmt, *args):
+        log(fmt % args)
+
+    def _send_json(self, code, obj):
+        payload = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        self._send_json(200, {"status": "ok", "model": "cohere-transcribe-2.0"})
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path != "/inference":
+            self._send_json(404, {"error": "not found: " + path})
+            return
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            self._send_json(400, {"error": "missing Content-Length"})
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self._send_json(400, {"error": "invalid Content-Length"})
+            return
+        body = self.rfile.read(length)
+        content_type = self.headers.get("Content-Type", "")
+        parts = parse_multipart_parts(body, content_type)
+        if not parts:
+            self._send_json(400, {"error": "could not parse multipart body"})
+            return
+        file_part = None
+        for part in parts:
+            if part["name"] == "file":
+                file_part = part
+                break
+        if file_part is None:
+            self._send_json(400, {"error": "no file part"})
+            return
+        language = _field(parts, "language").lower()
+        start = time.time()
+        try:
+            text, resp_lang = transcribe(file_part["content"], language)
+        except Exception as e:
+            log("transcription failed: %s" % e)
+            self._send_json(500, {"error": "transcription failed: %s" % e})
+            return
+        log("transcribed %d bytes in %.1fs -> %d chars (language %s)"
+            % (len(file_part["content"]), time.time() - start, len(text), resp_lang))
+        self._send_json(200, {"text": text, "language": resp_lang})
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer((BIND_HOST, BIND_PORT), Handler)
+    log("listening on %s:%d" % (BIND_HOST, BIND_PORT))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+MALGEUL_COHERE_PY_EOF
+
+  "$PYTHON_BIN" -m py_compile "$BIN_DIR/cohere_server.py" \
+    || die "Cohere 전사 서비스 파일 검사에 실패했습니다. 설치 파일이 손상됐을 수 있으니 설치 스크립트를 새로 받아 다시 실행해 주세요."
+  say "✓ Cohere 전사 서비스 설치 완료 ($BIN_DIR/cohere_server.py)"
+}
+
+# =============================================================================
 # 3. 모델 선택 + 다운로드 + 검증
 #    모델은 설치 파일에 넣지 않습니다. 사용자가 고른 모델 하나를
 #    이 컴퓨터가 공식 저장소에서 직접 내려받고, 용량과 SHA-256으로
 #    무결성을 검증합니다.
 #
 #    앱의 전사 모델 선택지는 셋(Turbo / Large-v3 / Cohere)입니다.
-#    이 중 Whisper 모델 둘은 whisper-server가 전사합니다. Cohere는
-#    서버 쪽 전사 경로가 아직 이 설치 패키지에 들어 있지 않아
-#    이번 설치에서는 고를 수 없습니다 (아래 선택 단계에서 안내).
+#    Whisper 모델 둘은 whisper-server가 전사하고, Cohere는 전용
+#    Python 서비스(cohere_server.py + torch/transformers)가 전사합니다.
 # =============================================================================
 # 카탈로그 형식: 키|표시명|파일명|예상 바이트|표시 용량|SHA256
 MODEL_CATALOG=(
@@ -896,11 +1248,67 @@ MODEL_CATALOG=(
   "large-v3|large-v3 (Q5_0) — 느리지만 가장 정확|ggml-large-v3-q5_0.bin|1081140203|약 1.1GB|d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
 )
 
+# Cohere는 파일 여러 개로 된 저장소 스냅샷이라 파일별 카탈로그를 씁니다.
+# 카탈로그 형식: 모델 폴더 기준 상대 경로|예상 바이트|SHA256
+# (값은 CohereLabs/cohere-transcribe-2.0 공식 저장소의 실제 파일 값)
+COHERE_MODEL_SUBDIR="cohere-transcribe-2.0"
+COHERE_FILE_CATALOG=(
+  "model.safetensors|4294823566|fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"
+  "config.json|1938|ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"
+  "generation_config.json|250|66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"
+  "processor_config.json|1187|c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+  "tokenizer.json|1816684|e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+  "tokenizer_config.json|4238|9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"
+  "special_tokens_map.json|4086|d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"
+  "chat_template.jinja|1921|54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c"
+  "fp8_scales.safetensors|37400|26f02a1ba8e685b6323d0baeaa712b15e2ae6630ed3c3ede747b74d77f10aa26"
+  "alignment_tokenizer/tokenizer.json|1639617|f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+  "alignment_tokenizer/tokenizer_config.json|269|0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"
+)
+
 verify_model_file() {
   # $1=파일 경로, $2=예상 SHA-256. 맞으면 0.
   local actual
   actual="$(shasum -a 256 "$1" | awk '{print $1}')"
   [ "$actual" = "$2" ]
+}
+
+download_cohere_model() {
+  # Cohere 모델 폴더(COHERE_FILE_CATALOG의 파일들)를 통째로 내려받고
+  # 파일마다 용량·SHA-256을 검증한다. 이미 있고 온전한 파일은 건너뛰고,
+  # 중단된 다운로드는 .part 파일에서 이어받는다 (Whisper 흐름과 동일).
+  SELECTED_MODEL_PATH="$MODEL_DIR/$COHERE_MODEL_SUBDIR"
+  mkdir -p "$SELECTED_MODEL_PATH/alignment_tokenizer"
+  local entry rel bytes sha dest actual_bytes
+  for entry in "${COHERE_FILE_CATALOG[@]}"; do
+    IFS='|' read -r rel bytes sha <<< "$entry"
+    dest="$SELECTED_MODEL_PATH/$rel"
+    if [ -f "$dest" ] && [ "$(stat -f%z "$dest")" = "$bytes" ] \
+       && verify_model_file "$dest" "$sha"; then
+      say "✓ 이미 있고 무결성도 확인됐습니다: $rel"
+      continue
+    fi
+    if [ -f "$dest" ]; then
+      warn "기존 파일의 무결성이 맞지 않아 지우고 다시 내려받습니다: $rel"
+      rm -f "$dest"
+    fi
+    say "내려받는 중: cohere-transcribe-2.0/$rel"
+    if ! curl -fL -C - --progress-bar "$HF_COHERE_BASE/$rel" -o "$dest.part"; then
+      die "모델 내려받기가 중단됐습니다 ($rel). 네트워크를 확인한 뒤 다시 실행하면 이어서 내려받습니다."
+    fi
+    actual_bytes="$(stat -f%z "$dest.part")"
+    if [ "$actual_bytes" != "$bytes" ]; then
+      rm -f "$dest.part"
+      die "내려받은 파일의 용량이 예상과 다릅니다 ($rel: 예상 ${bytes}바이트, 실제 ${actual_bytes}바이트). 파일이 손상된 것으로 보고 지웠습니다. 다시 실행해 주세요."
+    fi
+    mv "$dest.part" "$dest"
+    if ! verify_model_file "$dest" "$sha"; then
+      rm -f "$dest"
+      die "파일의 SHA-256이 기준값과 다릅니다 ($rel). 파일이 손상된 것으로 보고 지웠습니다. 다시 실행해 주세요."
+    fi
+    say "✓ 검증 통과: $rel"
+  done
+  say "✓ Cohere 모델 준비 완료: $SELECTED_MODEL_PATH"
 }
 
 choose_and_download_model() {
@@ -920,14 +1328,16 @@ choose_and_download_model() {
     printf "  %d) %s · %s\n" "$i" "$name" "$size"
     i=$((i+1))
   done
-  printf "  3) Cohere Transcribe 2.0 — 서버 경로는 아직 준비 중이라 이번 설치에서는 고를 수 없습니다\n"
+  printf "  3) Cohere Transcribe 2.0 — 모델 약 4.3GB + Python 패키지 약 2~3GB (합계 약 7GB)\n"
   say ""
   local choice=""
   read -r -p "번호를 입력하세요 (그냥 Enter = 1번 Turbo): " choice
   choice="${choice:-1}"
 
   if [ "$choice" = "3" ]; then
-    die "Cohere Transcribe는 앱의 선택지에는 있지만, 서버 쪽 전사 경로가 아직 이 설치 패키지에 들어 있지 않습니다. 이번에는 1번 Turbo나 2번 Large-v3로 설치해 주세요."
+    SELECTED_KEY="cohere"
+    download_cohere_model
+    return
   fi
   local idx=$((choice-1))
   if [ "$idx" -lt 0 ] || [ "$idx" -ge "${#MODEL_CATALOG[@]}" ]; then
@@ -966,11 +1376,72 @@ choose_and_download_model() {
 }
 
 # =============================================================================
+# 3-1. Cohere 실행 환경(Python) 설치 (Cohere 모델을 고른 경우만 실행)
+#    Cohere 전사는 whisper-server가 아니라 Python(torch + transformers)
+#    으로 돕니다. Python 3.11 이상이 필요하며, 패키지는 서버 폴더 안의
+#    전용 venv(cohere-venv)에만 넣어 시스템 Python과 섞지 않습니다.
+#    이미 설치돼 있고 버전이 맞으면 건너뜁니다.
+# =============================================================================
+COHERE_TORCH_PIN="2.16.0"
+COHERE_TRANSFORMERS_PIN="5.27.1"
+
+find_cohere_python() {
+  # Python 3.11 이상인 python3를 찾는다. Homebrew python@3.15를 우선.
+  local cand
+  for cand in \
+    "$(dirname "$BREW_BIN")/python3.15" \
+    python3.15 python3.14 python3.13 python3.12 python3.11 python3; do
+    if command -v "$cand" >/dev/null 2>&1; then
+      if "$(command -v "$cand")" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+        COHERE_PYTHON="$(command -v "$cand")"
+        return 0
+      fi
+    fi
+  done
+  return 1
+}
+
+install_cohere_runtime() {
+  say ""
+  say "── Cohere 실행 환경 설치 (Python) ──────────────"
+  if ! find_cohere_python; then
+    say "Python 3.11 이상이 없어 Homebrew로 python@3.15를 설치합니다."
+    "$BREW_BIN" install python@3.15 \
+      || die "Python 설치에 실패했습니다. 위 Homebrew 메시지를 확인한 뒤 다시 실행해 주세요."
+    find_cohere_python \
+      || die "Python 3.11 이상을 확인하지 못했습니다. 터미널을 새로 열고 이 스크립트를 다시 실행해 주세요."
+  fi
+  say "✓ Python 확인 ($COHERE_PYTHON)"
+
+  if [ ! -x "$COHERE_VENV_DIR/bin/python" ]; then
+    "$COHERE_PYTHON" -m venv "$COHERE_VENV_DIR" \
+      || die "Cohere 전용 Python 환경(venv) 만들기에 실패했습니다."
+    say "✓ Cohere 전용 Python 환경(venv) 생성: $COHERE_VENV_DIR"
+  fi
+
+  if "$COHERE_VENV_DIR/bin/python" -c "
+import torch, transformers, sys
+sys.exit(0 if (torch.__version__.startswith('2.16.') and transformers.__version__ == '5.27.1') else 1)
+" 2>/dev/null; then
+    say "✓ Cohere 패키지가 이미 설치돼 있습니다 (torch $COHERE_TORCH_PIN, transformers $COHERE_TRANSFORMERS_PIN)"
+    return
+  fi
+  say "Cohere 패키지를 설치합니다 (torch + transformers, 약 2~3GB — 시간이 걸릴 수 있습니다)…"
+  "$COHERE_VENV_DIR/bin/python" -m pip install \
+      "torch==$COHERE_TORCH_PIN" "transformers==$COHERE_TRANSFORMERS_PIN" \
+    || die "Cohere 패키지 설치에 실패했습니다. 네트워크를 확인한 뒤 다시 실행하면 이어서 진행됩니다."
+  say "✓ Cohere 실행 환경 준비 완료"
+}
+
+# =============================================================================
 # 4. LaunchAgent 등록
 #    - 래퍼(8000): 상시 (RunAtLoad + KeepAlive)
 #    - Turbo(8001): 상시 (RunAtLoad + KeepAlive) — Turbo를 고른 경우만
 #    - Large-v3(8002): 온디맨드 — RunAtLoad/KeepAlive 없이 등록만 하고,
 #      래퍼가 요청이 올 때 깨우고 10분간 안 쓰면 다시 재웁니다.
+#    - Cohere(8003): 온디맨드 — Large-v3와 같은 방식. 단, 마지막으로
+#      전사에 쓴 모델의 서비스는 래퍼가 재우지 않고 계속 띄워 둡니다
+#      (선택한 모델 상주 — 래퍼의 _selected_family 규칙).
 # =============================================================================
 register_launch_agents() {
   say ""
@@ -982,10 +1453,12 @@ register_launch_agents() {
   launchctl bootout "gui/$uid/$LABEL_WRAPPER" 2>/dev/null || true
   launchctl bootout "gui/$uid/$LABEL_TURBO" 2>/dev/null || true
   launchctl bootout "gui/$uid/$LABEL_REGULAR" 2>/dev/null || true
-  rm -f "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist"
+  launchctl bootout "gui/$uid/$LABEL_COHERE" 2>/dev/null || true
+  rm -f "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist" \
+        "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist"
   mkdir -p "$LAUNCH_AGENTS_DIR"
 
-  # --- 선택한 모델의 whisper-server ---
+  # --- 선택한 모델의 전사 서비스 ---
   if [ "$SELECTED_KEY" = "turbo" ]; then
     cat > "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1008,7 +1481,7 @@ register_launch_agents() {
 </plist>
 EOF
     launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist"
-  else
+  elif [ "$SELECTED_KEY" = "large-v3" ]; then
     cat > "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1028,6 +1501,29 @@ EOF
 </plist>
 EOF
     launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist"
+  else
+    # Cohere: 온디맨드 (래퍼가 Cohere 요청이 올 때 kickstart로 깨웁니다)
+    cat > "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL_COHERE</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$COHERE_VENV_DIR/bin/python</string>
+    <string>$BIN_DIR/cohere_server.py</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>MALGEUL_COHERE_MODEL_DIR</key><string>$SELECTED_MODEL_PATH</string>
+  </dict>
+  <key>StandardOutPath</key><string>$LOG_DIR/malgeul-cohere-server.log</string>
+  <key>StandardErrorPath</key><string>$LOG_DIR/malgeul-cohere-server.log</string>
+</dict>
+</plist>
+EOF
+    launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist"
   fi
 
   # --- 래퍼 (8000, 상시) — 바인드는 이 컴퓨터의 Tailscale 주소에만 ---
@@ -1047,6 +1543,7 @@ EOF
     <key>MALGEUL_BIND_HOST</key><string>$TAILSCALE_IP</string>
     <key>MALGEUL_TURBO_LABEL</key><string>$LABEL_TURBO</string>
     <key>MALGEUL_REGULAR_LABEL</key><string>$LABEL_REGULAR</string>
+    <key>MALGEUL_COHERE_LABEL</key><string>$LABEL_COHERE</string>
     <key>MALGEUL_MODELS</key><string>$SELECTED_KEY</string>
   </dict>
   <key>RunAtLoad</key><true/>
@@ -1078,8 +1575,10 @@ wait_for_health() {
 }
 
 smoke_test_transcribe() {
-  # 1초 무음 WAV를 실제로 전사시켜 전 구간(래퍼→whisper-server→응답)이
-  # 도는지 확인한다. Large-v3는 이 시험이 온디맨드 기동까지 함께 검증한다.
+  # 1초 무음 WAV를 실제로 전사시켜 전 구간(래퍼→전사 서비스→응답)이
+  # 도는지 확인한다. Large-v3·Cohere는 이 시험이 온디맨드 기동(콜드
+  # 스타트)까지 함께 검증하고, Cohere는 이 시험으로 모델이 미리
+  # 로딩돼 첫 받아쓰기가 빨라진다.
   local wav="$INSTALL_DIR/smoke_test.wav"
   "$PYTHON_BIN" - "$wav" <<'PYEOF'
 import sys, wave
@@ -1121,6 +1620,20 @@ EOF
      전사가 되지 않습니다.
 
 EOF
+  elif [ "$SELECTED_KEY" = "cohere" ]; then
+    cat <<'EOF'
+  ※ 앱 설정 > 전사 모델에서 'Cohere'를 골라 주세요.
+     이 서버에는 Cohere만 설치돼 있어, 모델이 Turbo로 돼 있으면
+     전사가 되지 않습니다.
+
+  ※ Cohere는 모델을 메모리에 올려 두는 방식이라, 설치 직후나
+     컴퓨터를 재시작한 뒤의 첫 받아쓰기는 모델 로딩에 약 45초가
+     걸려 앱에서 실패로 보일 수 있습니다. 그럴 때는 앱의 전사
+     기록에서 같은 녹음을 다시 전사하면 됩니다 (녹음은 지워지지
+     않고 남아 있습니다). 한 번 성공한 뒤로는 선택돼 있는 동안
+     모델이 계속 떠 있어 바로 전사됩니다.
+
+EOF
   else
     cat <<'EOF'
   ※ 앱 설정의 전사 모델은 기본값(Turbo) 그대로 두면 됩니다.
@@ -1153,22 +1666,30 @@ main() {
   check_homebrew
   check_tailscale
   check_sleep_settings
-  install_engine
   install_tools
   install_wrapper
   choose_and_download_model
+  if [ "$SELECTED_KEY" = "cohere" ]; then
+    # Cohere는 whisper-server를 쓰지 않고 전용 Python 환경으로 돕니다.
+    install_cohere_runtime
+    install_cohere_server
+    ENGINE_LOG="$LOG_DIR/malgeul-cohere-server.log"
+  else
+    install_engine
+    ENGINE_LOG="$LOG_DIR/malgeul-whisper-server.log"
+  fi
   register_launch_agents
 
   say ""
   say "서버가 응답하는지 확인하고 있습니다 (모델 로딩에 시간이 걸릴 수 있습니다)…"
   if ! wait_for_health; then
-    die "서버가 응답하지 않습니다. 로그를 확인해 주세요: $LOG_DIR/malgeul-wrapper.log (래퍼), $LOG_DIR/malgeul-whisper-server.log (엔진). 컴퓨터를 재시작하면 등록된 서비스가 다시 뜨니, 재시작 후에도 안 되면 로그와 함께 문의해 주세요."
+    die "서버가 응답하지 않습니다. 로그를 확인해 주세요: $LOG_DIR/malgeul-wrapper.log (래퍼), $ENGINE_LOG (전사 서비스). 컴퓨터를 재시작하면 등록된 서비스가 다시 뜨니, 재시작 후에도 안 되면 로그와 함께 문의해 주세요."
   fi
   say "✓ 서버 응답 확인 완료"
 
   say "전사 시험 중입니다 (모델을 처음 불러와 시간이 걸릴 수 있습니다)…"
   if ! smoke_test_transcribe; then
-    die "서버는 떴지만 전사 시험에 실패했습니다. 로그를 확인해 주세요: $LOG_DIR/malgeul-wrapper.log (래퍼), $LOG_DIR/malgeul-whisper-server.log (엔진). 로그와 함께 문의해 주시면 확인해 드립니다."
+    die "서버는 떴지만 전사 시험에 실패했습니다. 로그를 확인해 주세요: $LOG_DIR/malgeul-wrapper.log (래퍼), $ENGINE_LOG (전사 서비스). 로그와 함께 문의해 주시면 확인해 드립니다."
   fi
   say "✓ 전사 시험 통과 — 이제 폰에서 받아쓰기를 쓸 수 있습니다"
 

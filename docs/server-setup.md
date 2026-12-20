@@ -51,9 +51,16 @@ script does everything:
 
 Pick one model to start. Turbo (`large-v3-turbo`) is the recommended default:
 fast, and accurate enough for everyday dictation. The full `large-v3` model is
-slower and slightly more accurate. Cohere Transcribe is listed in the app, but
-its server-side transcription path is not included in the server package yet,
-so it cannot be picked during installation today.
+slower and slightly more accurate. Cohere Transcribe 2.0 can also be picked
+during installation: instead of whisper-server it runs on a dedicated Python
+environment (torch + transformers) that the script sets up for it, and it
+takes about 7 GB of disk in total (a ~4.3 GB model plus ~2–3 GB of Python
+packages). One caveat with Cohere: the first dictation after installation —
+and again after each Mac reboot — can take about 45 seconds while the model
+loads, and the app may report that one as failed. The recording is kept in
+the app's history, so just transcribe it again; after the first success the
+model stays loaded for as long as it remains the selected model, and
+dictation is fast from then on.
 
 ## Step 3. Enter the server address in the app
 
