@@ -11,8 +11,8 @@ android {
         applicationId 'com.jaewon.malgeul'
         minSdk 26
         targetSdk 35
-        versionCode 69
-        versionName '0.8.7'
+        versionCode 74
+        versionName '0.8.12'
     }
 
     // 서명 키를 프로젝트 안에 고정한다 — 빌드 실행 계정(root/hatch)에 따라

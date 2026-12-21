@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -1720,10 +1721,14 @@ class DictationAccessibilityService : AccessibilityService() {
         // true 그대로지만, 게이트가 폰 스피커 폴백을 결정하면 false로
         // 바뀌어 입력도 폰 마이크로 통일된다 (v0.2.22).
         var effectiveBluetoothInput = viaCommunicationChannel
+        // 폰 경로 안내음이 얻은 오디오 포커스 (v0.8.12) — 마무리에서 돌려준다.
+        var phoneCueFocus: AudioFocusRequest? = null
         val finish = {
             if (!finished) {
                 finished = true
                 cueAborted = true
+                abandonCueFocus(phoneCueFocus, "시작 안내")
+                phoneCueFocus = null
                 startCueTimeoutRunnable?.let { idleHandler.removeCallbacks(it) }
                 startCueTimeoutRunnable = null
                 releaseStartCuePlayer()
@@ -1750,8 +1755,28 @@ class DictationAccessibilityService : AccessibilityService() {
         // 반면 종료 안내는 MediaPlayer 경로로 항상 정상 재생됐다.
         // 통신 채널일 때는 USAGE_VOICE_COMMUNICATION 속성을 붙여 같은
         // MediaPlayer로 재생한다 — 게이트 판정 로직은 더 이상 쓰지 않는다.
-        fun startPlayer(commChannel: Boolean) {
+        fun startPlayer(commChannel: Boolean, waitForScoOff: Boolean = false) {
             if (cueAborted) return
+            if (waitForScoOff) {
+                // SCO를 방금 내린 직후에는 미디어 라우팅이 아직 통신 장치에
+                // 붙어 있을 수 있다 (v0.8.12) — SCO가 실제로 꺼질 때까지만
+                // 짧게 폴링하고, 상한이 지나면 그대로 재생한다 (fail-open).
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val deadline = SystemClock.uptimeMillis() + SCO_OFF_WAIT_MAX_MS
+                fun check() {
+                    if (cueAborted) return
+                    @Suppress("DEPRECATION")
+                    val scoOn = try { am?.isBluetoothScoOn == true } catch (e: Exception) { false }
+                    if (!scoOn || SystemClock.uptimeMillis() >= deadline) {
+                        Log.i(TAG, "시작 안내(폰): SCO 해제 확인(scoOn=$scoOn) — 재생 시작")
+                        startPlayer(commChannel, waitForScoOff = false)
+                        return
+                    }
+                    idleHandler.postDelayed({ check() }, SCO_OFF_POLL_MS)
+                }
+                check()
+                return
+            }
             try {
                 val player = MediaPlayer()
                 startCuePlayer = player
@@ -1765,8 +1790,15 @@ class DictationAccessibilityService : AccessibilityService() {
                     // v0.2.19: USAGE만으로는 OS 기본 통신 장치로 나갈 수 있어,
                     // 라우터가 확정한 바로 그 장치를 preferred device로 못 박는다.
                     applyPreferredDevice(player, "시작 안내")
+                } else {
+                    // 폰 마이크 경로 (v0.8.12): 스피커+이어폰 동시 재생으로 묻힘을 막는다.
+                    phoneCueFocus = requestCueFocus("시작 안내")
+                    configurePhoneCuePlayers(player, R.raw.recording, "시작 안내")
                 }
-                player.setOnCompletionListener { finish() }
+                player.setOnCompletionListener {
+                    logRoutedDevice(player, "시작 안내 완료")
+                    finish()
+                }
                 player.setOnErrorListener { _, what, extra ->
                     Log.w(TAG, "시작 안내 음성 재생 오류 (what=$what, extra=$extra) — 안내 없이 시작")
                     finish()
@@ -1808,7 +1840,7 @@ class DictationAccessibilityService : AccessibilityService() {
                     // effectiveBluetoothInput=false를 전달).
                     BluetoothAudioRouter.release(this)
                     effectiveBluetoothInput = false
-                    startPlayer(commChannel = false)
+                    startPlayer(commChannel = false, waitForScoOff = true)
                 },
                 onFailed = { startPlayer(commChannel = true) }
             )
@@ -2025,7 +2057,13 @@ class DictationAccessibilityService : AccessibilityService() {
                         val head = audioTrack.playbackHeadPosition.toLong()
                         val routedSco = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             try {
-                                audioTrack.routedDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                                // v0.8.12: BLE 헤드셋 세션은 라우팅 타입이 SCO가 아니라
+                                // TYPE_BLE_HEADSET이라, 종전 판정만으로는 게이트를 영원히
+                                // 통과하지 못하고 폰 폴백으로 떨어졌다.
+                                val routedType = audioTrack.routedDevice?.type
+                                routedType == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        routedType == AudioDeviceInfo.TYPE_BLE_HEADSET)
                             } catch (e: Exception) {
                                 false
                             }
@@ -2703,6 +2741,150 @@ class DictationAccessibilityService : AccessibilityService() {
         }
     }
 
+/**
+     * 폰 마이크 세션 안내음의 출력 구성 (v0.8.12). 종전 폰 경로는 속성·
+     * 장치·포커스 지정이 전혀 없어 시스템 미디어 기본 출력을 따랐고,
+     * 비활성 차량 A2DP가 기본으로 잡히면 안내음이 무음이었다
+     * (2026-12-21 실차). 이제 USAGE_MEDIA+SPEECH를 명시하고, 짧은
+     * 안내음이라 다른 소리를 끊지 않는 TRANSIENT_MAY_DUCK 포커스를
+     * 요청한다(거부돼도 재생은 한다). 장치 지정은 [configurePhoneCuePlayers]가
+     * 맡는다. 반환한 포커스 요청은 재생이 끝날 때 [abandonCueFocus]로
+     * 돌려줘야 한다.
+     */
+    private fun phoneCueAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private fun requestCueFocus(label: String): AudioFocusRequest? {
+        val attrs = phoneCueAttributes()
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var focusRequest: AudioFocusRequest? = null
+        if (am != null) {
+            try {
+                val req = AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                val result = am.requestAudioFocus(req)
+                focusRequest = req
+                Log.i(
+                    TAG,
+                    "$label(폰): 오디오 포커스 " +
+                        "${if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) "획득" else "거부($result) — 그래도 재생"}, " +
+                        "미디어 볼륨 ${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/" +
+                        "${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}, 모드 ${am.mode}"
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "$label(폰): 오디오 포커스 요청 실패 — 포커스 없이 재생", e)
+            }
+        }
+        return focusRequest
+    }
+
+    /**
+     * 폰 마이크 세션 안내음을 스피커+보조 이어폰에 동시 재생하도록 구성한다
+     * (v0.8.12, 재원씨 확정). 폰은 착용 여부를 모르므로 한쪽만 고르면
+     * 반대 상황에서 안 들린다. 본 플레이어([player])는 내장 스피커에
+     * 못 박고 완료 판정도 스피커 쪽이 맡으며, 보조 장치(유선/USB·BLE·
+     * 첫 번째 블루투스)가 있으면 별도 플레이어로 같은 안내음을 병행 재생한다.
+     * 보조 쪽은 실패·지연이 녹음 시작/종료 흐름을 막지 않는 fail-open이라
+     * 완료를 기다리지 않는다 (차든 이어셋이든 첫 번째 블루투스 + 스피커 보험).
+     * API 26~27은 setPreferredDevice(MediaPlayer)가 없어 본 플레이어
+     * 기본 라우팅+로그만 남긴다.
+     */
+    private fun configurePhoneCuePlayers(player: MediaPlayer, rawId: Int, label: String) {
+        player.setAudioAttributes(phoneCueAttributes())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            Log.i(TAG, "$label(폰): API ${Build.VERSION.SDK_INT} — preferred device 미지원, 기본 라우팅")
+            return
+        }
+        val devices = BluetoothAudioRouter.phoneCueOutputDevices(this)
+        applyCueDevice(player, devices.speaker, "$label(스피커)")
+        devices.secondary?.let { playSecondaryPhoneCue(rawId, it, "$label(이어폰)") }
+    }
+
+    /** 안내음 플레이어에 지정 장치를 preferred device로 못 박는다 (v0.8.12). */
+    private fun applyCueDevice(player: MediaPlayer, device: AudioDeviceInfo?, label: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        if (device == null) {
+            Log.i(TAG, "$label: 지정할 출력 장치 없음 — 기본 라우팅으로 재생")
+            return
+        }
+        try {
+            val ok = player.setPreferredDevice(device)
+            Log.i(
+                TAG,
+                "$label: preferred device 지정 ${if (ok) "성공" else "거부"} — " +
+                    "${device.productName} (type=${device.type}, id=${device.id})"
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "$label: preferred device 지정 실패 — 기본 라우팅으로 재생", e)
+        }
+    }
+
+    /**
+     * 보조 이어폰 쪽 안내음 병행 재생 (v0.8.12). 본 흐름과 분리된
+     * fire-and-forget이라 실패해도 녹음을 막지 않고, 블루투스 지연으로
+     * 스피커 쪽보다 늦게 끝나도 잘리지 않는다. 완료·오류·상한 중 먼저
+     * 오는 쪽에서 스스로 해제한다.
+     */
+    private fun playSecondaryPhoneCue(rawId: Int, device: AudioDeviceInfo, label: String) {
+        try {
+            val player = MediaPlayer()
+            var released = false
+            fun release() {
+                if (released) return
+                released = true
+                try { player.release() } catch (e: Exception) {}
+            }
+            player.setAudioAttributes(phoneCueAttributes())
+            applyCueDevice(player, device, label)
+            player.setOnCompletionListener {
+                logRoutedDevice(player, "$label 완료")
+                release()
+            }
+            player.setOnErrorListener { _, what, extra ->
+                Log.w(TAG, "$label: 재생 오류 (what=$what, extra=$extra) — 스피커 쪽만으로 진행")
+                release()
+                true
+            }
+            val afd = resources.openRawResourceFd(rawId)
+            if (afd == null) {
+                Log.w(TAG, "$label: 안내 음성 리소스를 열 수 없음")
+                release()
+                return
+            }
+            afd.use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            player.setOnPreparedListener { prepared ->
+                try {
+                    prepared.start()
+                    logRoutedDevice(prepared, label)
+                } catch (e: Exception) {
+                    Log.w(TAG, "$label: 재생 시작 실패", e)
+                    release()
+                }
+            }
+            player.prepareAsync()
+            idleHandler.postDelayed({ release() }, SECONDARY_CUE_MAX_MS)
+        } catch (e: Exception) {
+            Log.w(TAG, "$label: 병행 재생 실패 — 스피커 쪽만으로 진행", e)
+        }
+    }
+
+    /** 안내음 재생이 끝난 뒤 [requestCueFocus]에서 얻은 포커스를 돌려준다 (v0.8.12). */
+    private fun abandonCueFocus(request: AudioFocusRequest?, label: String) {
+        if (request == null) return
+        try {
+            (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+                ?.abandonAudioFocusRequest(request)
+        } catch (e: Exception) {
+            Log.w(TAG, "$label(폰): 오디오 포커스 반환 실패", e)
+        }
+    }
+
     /**
      * 종료 안내 음성("End")을 한 번 재생한다. 녹음은 이미 멈춘 상태라
      * 전사 업로드와 병행해도 되고, 재생 실패가 종료 흐름을 막지 않는다.
@@ -2724,10 +2906,14 @@ class DictationAccessibilityService : AccessibilityService() {
         // 다른 스레드에서 finish를 부를 수 있어 가드를 AtomicBoolean으로
         // 바꾸고, 정상 종료 시에는 대기 중인 타임아웃을 큐에서 제거한다.
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        // 폰 경로 안내음이 얻은 오디오 포커스 (v0.8.12) — 마무리에서 돌려준다.
+        var phoneCueFocus: AudioFocusRequest? = null
         lateinit var timeoutRunnable: Runnable
         val finish = {
             if (finished.compareAndSet(false, true)) {
                 idleHandler.removeCallbacks(timeoutRunnable)
+                abandonCueFocus(phoneCueFocus, "종료 안내")
+                phoneCueFocus = null
                 releaseEndCuePlayer()
                 onFinished()
             }
@@ -2746,8 +2932,15 @@ class DictationAccessibilityService : AccessibilityService() {
                         .build()
                 )
                 applyPreferredDevice(player, "종료 안내")
+            } else {
+                // 폰 마이크 경로 (v0.8.12): 시작 안내와 같은 동시 재생·포커스.
+                phoneCueFocus = requestCueFocus("종료 안내")
+                configurePhoneCuePlayers(player, R.raw.end, "종료 안내")
             }
-            player.setOnCompletionListener { finish() }
+            player.setOnCompletionListener {
+                logRoutedDevice(player, "종료 안내 완료")
+                finish()
+            }
             player.setOnErrorListener { _, what, extra ->
                 Log.w(TAG, "종료 안내 음성 재생 오류 (what=$what, extra=$extra)")
                 finish()
@@ -2763,7 +2956,7 @@ class DictationAccessibilityService : AccessibilityService() {
             player.setOnPreparedListener { prepared ->
                 try {
                     prepared.start()
-                    if (viaCommunicationChannel) logRoutedDevice(prepared, "종료 안내")
+                    logRoutedDevice(prepared, "종료 안내")
                 } catch (e: Exception) {
                     Log.w(TAG, "종료 안내 음성 재생 시작 실패", e)
                     finish()
@@ -4129,6 +4322,15 @@ class DictationAccessibilityService : AccessibilityService() {
 
         /** 종료 안내 재생 완료 콜백이 안 올 때 라우팅 해제를 강제하는 안전 상한 (v0.2.19). */
         private const val END_CUE_TIMEOUT_MS = 3_000L
+
+        /** SCO 해제 직후 폰 안내음 전 SCO 꺼짐 확인 상한 (v0.8.12, fail-open). */
+        private const val SCO_OFF_WAIT_MAX_MS = 1_000L
+
+        /** SCO 꺼짐 폴링 간격 (v0.8.12). */
+        private const val SCO_OFF_POLL_MS = 50L
+
+        /** 보조 이어폰 안내음 플레이어의 강제 해제 상한 (v0.8.12). */
+        private const val SECONDARY_CUE_MAX_MS = 4_000L
 
         /**
          * 차량 스피커 개방 시차 꼬리 (v0.2.7 도입, v0.2.8 유지 결정).

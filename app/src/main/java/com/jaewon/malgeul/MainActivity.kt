@@ -231,6 +231,16 @@ class MainActivity : Activity() {
         // 권한이 없으면 라우터가 조용히 폰 마이크로 폴백하므로, 토글 상태 자체는 유지한다.
         val swBluetoothMic = findViewById<Switch>(R.id.swBluetoothMic)
         swBluetoothMic.isChecked = settingsStore.useBluetoothMic
+        // v0.8.12: 토글 기본값이 켜짐이라 변경 리스너만으로는 첫 설치에서
+        // 권한 요청이 영원히 안 나갔다 (2026-12-21 실기기 로그:
+        // BLUETOOTH_CONNECT 권한 없음 — SCO 시도 없이 폰 마이크). 켜져
+        // 있는데 권한이 없으면 설정 진입 시점에 요청한다.
+        if (settingsStore.useBluetoothMic && !BluetoothAudioRouter.hasBluetoothPermission(this)) {
+            requestPermissions(
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                REQUEST_BT_PERMISSION
+            )
+        }
         swBluetoothMic.setOnCheckedChangeListener { _, isChecked ->
             settingsStore.useBluetoothMic = isChecked
             if (isChecked && !BluetoothAudioRouter.hasBluetoothPermission(this)) {

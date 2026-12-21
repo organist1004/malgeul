@@ -85,6 +85,7 @@ object BluetoothAudioRouter {
         "handsfree", "hands-free", "carplay", "car audio", "자동차",
     )
 
+
     /**
      * SCO 연결 확립 신호(SCO_AUDIO_STATE_CONNECTED) 대기 상한.
      * v0.2.3부터는 이 확인이 끝나야 시작 안내 음성이 재생되고 그 뒤에 녹음이
@@ -870,6 +871,73 @@ object BluetoothAudioRouter {
             Log.w(TAG, "블루투스 기기 존재 판정 실패 — 기존 흐름으로 진행", e)
             true
         }
+    }
+
+    /**
+     * 폰 마이크 세션 안내음(Recording/End)의 출력 장치를 명시적으로 고른다
+     * (v0.8.12). 종전 폰 경로는 preferred device 없이 시스템 미디어 기본
+     * 출력을 따랐고, 2026-12-21 실차 로그(SM-F956W)에서는
+     * BLUETOOTH_CONNECT 권한이 없어 SCO 시도 자체 없이 폰 마이크로
+     * 진행했으며 안내음 routed device는 null이었다.
+     *
+     * 최종 기준 (재원씨 확정 2026-12-21): 블루투스가 연결돼 있으면 차든
+     * 이어셋이든 첫 번째로 잡히는 블루투스 출력으로 먼저 내보내고, 폰
+     * 스피커 동시 재생을 보험으로 유지한다. 폰은 이어폰 착용 여부를
+     * 모르고 비활성 연결에 묻힐 수도 있어, 한쪽만 고르면 반대 상황에서
+     * 안 들리기 때문이다. 블루투스가 없으면 유선/USB, 그것도 없으면
+     * 스피커만. 장치 이름은 권한이 없으면 가려질 수 있으나 타입·id
+     * 기준 지정은 그대로 된다.
+     */
+    /** 폰 안내음 동시 재생 장치 쌍 — 스피커(보험)와 보조 장치(있을 때만). */
+    data class PhoneCueDevices(
+        val speaker: AudioDeviceInfo?,
+        val secondary: AudioDeviceInfo?,
+    )
+
+    fun phoneCueOutputDevices(context: Context): PhoneCueDevices {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return PhoneCueDevices(null, null)
+        val outputs = try {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        } catch (e: Exception) {
+            Log.w(TAG, "폰 안내음: 출력 장치 열거 실패 — 기본 라우팅", e)
+            return PhoneCueDevices(null, null)
+        }
+        val speaker = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        // 첫 번째 블루투스 출력 — 열거 순서 그대로, 차/이어셋 구분 없이.
+        val bluetooth = outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+        }
+        if (bluetooth != null) {
+            val all = outputs.filter {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            }
+            Log.i(
+                TAG,
+                "폰 안내음 보조 장치: 첫 번째 블루투스 ${bluetooth.productName} " +
+                    "(type=${bluetooth.type}, id=${bluetooth.id}) / 전체 " +
+                    all.joinToString { "${it.productName}(type=${it.type},id=${it.id})" }
+            )
+            return PhoneCueDevices(speaker, bluetooth)
+        }
+        val wired = listOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+        ).firstNotNullOfOrNull { t -> outputs.firstOrNull { it.type == t } }
+        if (wired != null) {
+            Log.i(TAG, "폰 안내음 보조 장치: 유선/USB ${wired.productName} (type=${wired.type})")
+            return PhoneCueDevices(speaker, wired)
+        }
+        Log.i(TAG, "폰 안내음: 보조 장치 없음 — 내장 스피커만 ${speaker?.productName}")
+        return PhoneCueDevices(speaker, null)
     }
 
     fun hasBluetoothPermission(context: Context): Boolean {
