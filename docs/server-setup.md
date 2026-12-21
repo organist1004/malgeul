@@ -36,11 +36,14 @@ script does everything:
    [Malgeul releases page](https://github.com/organist1004/malgeul/releases).
 2. Open Terminal, go to the folder you downloaded it to, and run:
    `bash install_malgeul_server.sh`
-3. The script checks the prerequisites first. If Homebrew is missing it offers
-   to install it for you (Homebrew's own installer may ask for your Mac
-   password). It then installs the transcription engine, asks you to pick a
-   model, downloads that model and verifies it (size and SHA-256), installs
-   the wrapper, and registers everything to start automatically at login.
+3. The script checks the prerequisites first — Tailscale before anything is
+   installed, so a missing prerequisite stops it early. If Homebrew is
+   missing it offers to install it for you (Homebrew's own installer may ask
+   for your Mac password; its "Next steps" PATH notes can be ignored, the
+   script finds Homebrew itself). It then asks you to pick a model, checks
+   the disk has room, installs the transcription engine or runtime first,
+   downloads the model and verifies it (size and SHA-256), installs the
+   wrapper, and registers everything to start automatically at login.
 4. At the end the script tests itself — a health check plus a real
    transcription test — and only then prints your server address with a QR
    code. If anything fails, it stops and tells you what failed and which log
@@ -53,9 +56,11 @@ Pick one model to start. Turbo (`large-v3-turbo`) is the recommended default:
 fast, and accurate enough for everyday dictation. The full `large-v3` model is
 slower and slightly more accurate. Cohere Transcribe 2.0 can also be picked
 during installation: instead of whisper-server it runs on a dedicated Python
-environment (torch + transformers) that the script sets up for it, and it
-takes about 7 GB of disk in total (a ~4.3 GB model plus ~2–3 GB of Python
-packages). One caveat with Cohere: the first dictation after installation —
+environment (torch + transformers, plus the soundfile/soxr audio libraries)
+that the script sets up for it. Have about 9 GB of disk free before starting
+that option (a ~4.3 GB model, ~2–3 GB of Python packages, and room to
+download them); the script checks first and stops early if there is not
+enough, not counting anything it already downloaded on an earlier run. One caveat with Cohere: the first dictation after installation —
 and again after each Mac reboot — can take about 45 seconds while the model
 loads, and the app may report that one as failed. The recording is kept in
 the app's history, so just transcribe it again; after the first success the

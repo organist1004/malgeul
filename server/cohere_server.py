@@ -22,7 +22,8 @@ The Whisper "prompt" hint field is accepted and ignored: Cohere
 Transcribe has no prompt input.
 
 Runs on the dedicated Cohere virtualenv the install script creates
-(torch + transformers). The model directory comes from the
+(torch + transformers + soundfile/soxr, which transformers' audio
+loading needs to decode and resample the WAV). The model directory comes from the
 MALGEUL_COHERE_MODEL_DIR environment variable when set, and otherwise
 defaults to the "models/cohere-transcribe-2.0" folder next to this
 file's install location.

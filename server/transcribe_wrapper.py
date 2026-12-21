@@ -100,7 +100,7 @@ REGULAR_PORT = 8002
 REGULAR_LABEL = os.environ.get("MALGEUL_REGULAR_LABEL",
                                "com.malgeul.whisper-server-regular")
 IDLE_UNLOAD_SECONDS = 600
-REGULAR_READY_TIMEOUT = 60  # seconds to wait for a cold Regular start
+REGULAR_READY_TIMEOUT = 120  # seconds to wait for a cold Regular start (slow Macs)
 REAPER_INTERVAL = 30  # seconds between idle checks
 
 COHERE_HOST = "127.0.0.1"
@@ -521,7 +521,12 @@ TURBO_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, TURBO_LABEL + ".plist")
 REGULAR_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, REGULAR_LABEL + ".plist")
 COHERE_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, COHERE_LABEL + ".plist")
 HEAL_COOLDOWN_SECONDS = 60
-HEAL_READY_TIMEOUT = 30  # seconds to wait for a restarted server
+# Seconds to wait for a restarted server, per model. A single short wait
+# (30s) called a healthy server dead: a Cohere cold load alone takes
+# ~35s on a fast Mac (model ready plus startup), more on a slow one.
+# Cohere therefore gets its full cold-start allowance.
+HEAL_READY_TIMEOUTS = {"turbo": 90, "regular": REGULAR_READY_TIMEOUT,
+                       "cohere": COHERE_READY_TIMEOUT}
 
 _heal_lock = threading.Lock()
 # Init to -cooldown so the first heal after a wrapper start is never blocked,
@@ -578,10 +583,11 @@ def heal_upstream(kind, host, port, label, plist):
         log("heal %s: bootstrap rc=%d %s" % (kind, rc, out[:160]))
         rc, out = _launchctl("kickstart", "-k", target)
     log("heal %s: kickstart(%s) rc=%d %s" % (kind, label, rc, out[:160]))
-    if _wait_serving(host, port, HEAL_READY_TIMEOUT):
+    timeout = HEAL_READY_TIMEOUTS.get(kind, 90)
+    if _wait_serving(host, port, timeout):
         log("heal %s: server is up" % kind)
         return True
-    log("heal %s: server did not come up within %ds" % (kind, HEAL_READY_TIMEOUT))
+    log("heal %s: server did not come up within %ds" % (kind, timeout))
     return False
 
 

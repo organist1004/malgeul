@@ -4,11 +4,13 @@
 # =============================================================================
 #
 # 이 스크립트 하나로 설치가 끝납니다:
-#   0. 중요 알림 확인 + 사전 점검 (macOS, Homebrew, Tailscale, 절전 설정)
-#   1. 전사 엔진 설치 — Whisper 모델은 whisper-server(Homebrew),
-#      Cohere 모델은 전용 Python 실행 환경(venv)에 torch·transformers
-#   2. 래퍼(라우팅·자가복구 프록시) 설치 — 이 스크립트 안에 포함돼 있습니다
-#   3. 모델 선택 → 다운로드 → 용량·SHA-256 검증
+#   0. 중요 알림 확인 + 사전 점검 (macOS, Tailscale, Homebrew, 절전 설정)
+#      — Tailscale이 전제조건이라 큰 설치(Homebrew 등)보다 먼저 확인합니다
+#   1. 래퍼(라우팅·자가복구 프록시) 설치 — 이 스크립트 안에 포함돼 있습니다
+#   2. 모델 선택 + 디스크 여유 확인 → 전사 엔진/실행 환경 설치
+#      (Whisper 모델은 whisper-server(Homebrew), Cohere 모델은 전용
+#       Python 실행 환경(venv)에 torch·transformers·soundfile·soxr)
+#   3. 모델 다운로드 → 용량·SHA-256 검증
 #   4. LaunchAgent 등록 (로그인하면 자동 실행)
 #   5. 동작 확인 (health + 실제 전사 시험) 후, 폰 앱에 입력할
 #      서버 주소와 QR 코드 출력
@@ -97,7 +99,7 @@ check_macos() {
 }
 
 # =============================================================================
-# 0-2. 사전 점검: Homebrew — 엔진 설치에 필요합니다.
+# 0-3. 사전 점검: Homebrew — 엔진 설치에 필요합니다.
 #      없으면 공식 설치 스크립트로 지금 설치할지 한 번만 묻습니다.
 # =============================================================================
 find_brew() {
@@ -127,6 +129,7 @@ check_homebrew() {
         /bin/bash -c "$(curl -fsSL "$BREW_INSTALL_URL")" \
           || die "Homebrew 설치가 끝나지 않았습니다. 위 메시지를 확인한 뒤 이 스크립트를 다시 실행해 주세요."
         find_brew || die "Homebrew 설치를 확인하지 못했습니다. 터미널을 새로 열고 이 스크립트를 다시 실행해 주세요."
+        say "※ 위에 Homebrew가 출력한 'Next steps'(PATH 설정 등)는 지금 따라 하지 않아도 됩니다 — 이 스크립트가 Homebrew를 직접 찾아 계속 설치합니다."
         ;;
       *)
         die "Homebrew를 먼저 설치한 뒤 다시 실행해 주세요. 설치 안내: https://brew.sh"
@@ -135,20 +138,30 @@ check_homebrew() {
   fi
   # 이 스크립트 세션에서 brew와 그 설치 경로를 바로 쓸 수 있게 한다.
   eval "$("$BREW_BIN" shellenv)"
+  # Homebrew 6+는 'brew install' 때마다 영어 확인("Do you want to proceed
+  # with the installation? [y/n]")을 묻는다. 이 스크립트 안에서 설치하는
+  # 것은 이미 사용자가 동의한 구성요소뿐이라, 공식 환경변수로 그 확인만
+  # 끈다 (Homebrew 자체 설치기의 비밀번호·RETURN 확인과는 무관하고,
+  # 옛 Homebrew는 모르는 환경변수를 그냥 무시한다).
+  export HOMEBREW_NO_ASK=1
   say "✓ Homebrew 확인 ($BREW_BIN)"
 }
 
 # =============================================================================
-# 0-3. 사전 점검: Tailscale — 설치·로그인·조인은 사용자가 직접 해야 하는 단계
+# 0-2. 사전 점검: Tailscale — 설치·로그인·조인은 사용자가 직접 해야 하는 단계
 #      (우리가 대신 넣어 줄 수 없습니다)
 # =============================================================================
 check_tailscale() {
-  local ts=""
+  # 전제조건이므로 Homebrew·명령줄 도구 같은 큰 설치보다 먼저 확인한다.
+  # (이 단계에서는 python3가 아직 없을 수 있어 MagicDNS 이름은 나중에
+  #  resolve_tailscale_dns에서 읽는다 — IP 확인까지만 여기서 한다.)
+  TAILSCALE_BIN=""
   if command -v tailscale >/dev/null 2>&1; then
-    ts="tailscale"
+    TAILSCALE_BIN="tailscale"
   elif [ -x "/Applications/Tailscale.app/Contents/MacOS/Tailscale" ]; then
-    ts="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    TAILSCALE_BIN="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
   fi
+  local ts="$TAILSCALE_BIN"
 
   if [ -z "$ts" ]; then
     cat <<'EOF'
@@ -177,12 +190,21 @@ EOF
   TAILSCALE_IP="$("$ts" ip -4 | head -n 1)"
   [ -n "$TAILSCALE_IP" ] || die "Tailscale IP를 얻지 못했습니다. Tailscale 연결 상태를 확인해 주세요."
 
-  # MagicDNS 이름이 있으면 그쪽을 주소로 권장 (IP는 기기 재설치 시 바뀔 수 있음)
-  TAILSCALE_DNS="$("$ts" status --json 2>/dev/null \
-    | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("Self",{}).get("DNSName","").rstrip("."))' \
-    2>/dev/null || echo "")"
+  TAILSCALE_DNS=""
+  say "✓ Tailscale 확인 (IP: $TAILSCALE_IP)"
+}
 
-  say "✓ Tailscale 확인 (IP: $TAILSCALE_IP${TAILSCALE_DNS:+, 이름: $TAILSCALE_DNS})"
+resolve_tailscale_dns() {
+  # MagicDNS 이름이 있으면 그쪽을 주소로 권장 (IP는 기기 재설치 시 바뀔 수
+  # 있음). JSON 파싱에 실제 python3가 필요해서, 명령줄 도구/Homebrew 설치가
+  # 끝난 뒤(install_tools 다음)에 읽는다. 이름이 없거나 못 읽으면 빈 값으로
+  # 두고 마지막 안내는 IP 주소만 보여준다.
+  TAILSCALE_DNS="$("$TAILSCALE_BIN" status --json 2>/dev/null \
+    | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin).get("Self",{}).get("DNSName","").rstrip("."))' \
+    2>/dev/null || echo "")"
+  if [ -n "$TAILSCALE_DNS" ]; then
+    say "✓ Tailscale 이름 확인 ($TAILSCALE_DNS)"
+  fi
 }
 
 # =============================================================================
@@ -361,7 +383,7 @@ REGULAR_PORT = 8002
 REGULAR_LABEL = os.environ.get("MALGEUL_REGULAR_LABEL",
                                "com.malgeul.whisper-server-regular")
 IDLE_UNLOAD_SECONDS = 600
-REGULAR_READY_TIMEOUT = 60  # seconds to wait for a cold Regular start
+REGULAR_READY_TIMEOUT = 120  # seconds to wait for a cold Regular start (slow Macs)
 REAPER_INTERVAL = 30  # seconds between idle checks
 
 COHERE_HOST = "127.0.0.1"
@@ -782,7 +804,12 @@ TURBO_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, TURBO_LABEL + ".plist")
 REGULAR_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, REGULAR_LABEL + ".plist")
 COHERE_PLIST = os.path.join(_LAUNCH_AGENTS_DIR, COHERE_LABEL + ".plist")
 HEAL_COOLDOWN_SECONDS = 60
-HEAL_READY_TIMEOUT = 30  # seconds to wait for a restarted server
+# Seconds to wait for a restarted server, per model. A single short wait
+# (30s) called a healthy server dead: a Cohere cold load alone takes
+# ~35s on a fast Mac (model ready plus startup), more on a slow one.
+# Cohere therefore gets its full cold-start allowance.
+HEAL_READY_TIMEOUTS = {"turbo": 90, "regular": REGULAR_READY_TIMEOUT,
+                       "cohere": COHERE_READY_TIMEOUT}
 
 _heal_lock = threading.Lock()
 # Init to -cooldown so the first heal after a wrapper start is never blocked,
@@ -839,10 +866,11 @@ def heal_upstream(kind, host, port, label, plist):
         log("heal %s: bootstrap rc=%d %s" % (kind, rc, out[:160]))
         rc, out = _launchctl("kickstart", "-k", target)
     log("heal %s: kickstart(%s) rc=%d %s" % (kind, label, rc, out[:160]))
-    if _wait_serving(host, port, HEAL_READY_TIMEOUT):
+    timeout = HEAL_READY_TIMEOUTS.get(kind, 90)
+    if _wait_serving(host, port, timeout):
         log("heal %s: server is up" % kind)
         return True
-    log("heal %s: server did not come up within %ds" % (kind, HEAL_READY_TIMEOUT))
+    log("heal %s: server did not come up within %ds" % (kind, timeout))
     return False
 
 
@@ -1025,7 +1053,8 @@ The Whisper "prompt" hint field is accepted and ignored: Cohere
 Transcribe has no prompt input.
 
 Runs on the dedicated Cohere virtualenv the install script creates
-(torch + transformers). The model directory comes from the
+(torch + transformers + soundfile/soxr, which transformers' audio
+loading needs to decode and resample the WAV). The model directory comes from the
 MALGEUL_COHERE_MODEL_DIR environment variable when set, and otherwise
 defaults to the "models/cohere-transcribe-2.0" folder next to this
 file's install location.
@@ -1273,6 +1302,32 @@ verify_model_file() {
   [ "$actual" = "$2" ]
 }
 
+# 이어받기 다운로드: $1=URL, $2=목적지(.part 제외), $3=예상 바이트, $4=표시 이름
+# .part가 이미 예상 용량과 같으면(직전 실행이 다운로드 완료 직후 중단된 경우)
+# curl 이어받기가 416 오류로 끝나 다시 실행해도 계속 막히므로 건너뛴다.
+# 예상보다 크면 손상된 것으로 보고 지우고 처음부터 받는다.
+download_resume() {
+  local url="$1" dest="$2" bytes="$3" label="$4" part_size=0
+  if [ -f "$dest.part" ]; then
+    part_size="$(stat -f%z "$dest.part")"
+    if [ "$part_size" = "$bytes" ]; then
+      say "✓ 이미 다 받아 둔 파일이 있습니다: $label"
+      return 0
+    fi
+    if [ "$part_size" -gt "$bytes" ]; then
+      warn "이어받기 파일이 예상보다 커서 지우고 처음부터 받습니다: $label"
+      rm -f "$dest.part"
+    fi
+  fi
+  if ! curl -fL -C - --progress-bar "$url" -o "$dest.part"; then
+    # 서버가 416(범위 초과)을 줬어도 파일이 다 받아져 있으면 계속 진행한다.
+    if [ -f "$dest.part" ] && [ "$(stat -f%z "$dest.part")" = "$bytes" ]; then
+      return 0
+    fi
+    die "모델 내려받기가 중단됐습니다 ($label). 네트워크를 확인한 뒤 다시 실행하면 이어서 내려받습니다."
+  fi
+}
+
 download_cohere_model() {
   # Cohere 모델 폴더(COHERE_FILE_CATALOG의 파일들)를 통째로 내려받고
   # 파일마다 용량·SHA-256을 검증한다. 이미 있고 온전한 파일은 건너뛰고,
@@ -1293,9 +1348,7 @@ download_cohere_model() {
       rm -f "$dest"
     fi
     say "내려받는 중: cohere-transcribe-2.0/$rel"
-    if ! curl -fL -C - --progress-bar "$HF_COHERE_BASE/$rel" -o "$dest.part"; then
-      die "모델 내려받기가 중단됐습니다 ($rel). 네트워크를 확인한 뒤 다시 실행하면 이어서 내려받습니다."
-    fi
+    download_resume "$HF_COHERE_BASE/$rel" "$dest" "$bytes" "$rel"
     actual_bytes="$(stat -f%z "$dest.part")"
     if [ "$actual_bytes" != "$bytes" ]; then
       rm -f "$dest.part"
@@ -1311,7 +1364,32 @@ download_cohere_model() {
   say "✓ Cohere 모델 준비 완료: $SELECTED_MODEL_PATH"
 }
 
-choose_and_download_model() {
+# 디스크 여유 공간 확인: $1=필요 KB, $2=표시 용량, $3부터=이미 받아 둔
+# 것이 있으면 그만큼 필요량에서 뺄 경로들.
+# 모델(최대 약 4.3GB)과 패키지(약 2~3GB)를 받기 전에 먼저 확인해,
+# 한참 내려받다가 공간 부족으로 죽는 일을 막는다. 이미 설치된 모델·
+# 실행 환경은 다시 받지 않으므로, 재실행·수리가 이 검사에 막히면 안 된다.
+check_disk_space() {
+  local need_kb="$1" label="$2" avail_kb existing_kb path
+  shift 2
+  for path in "$@"; do
+    if [ -e "$path" ]; then
+      existing_kb="$(du -sk "$path" 2>/dev/null | awk '{print $1}')"
+      case "$existing_kb" in
+        ''|*[!0-9]*) ;;
+        *) need_kb=$((need_kb - existing_kb)) ;;
+      esac
+    fi
+  done
+  # 전부 받아 둔 재실행이어도 로그·임시 파일 몫의 최소 여유는 남긴다.
+  [ "$need_kb" -lt 300000 ] && need_kb=300000
+  avail_kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$need_kb" ]; then
+    die "디스크 여유 공간이 부족합니다. 이 모델 설치에는 ${label} 정도가 필요한데(이미 받아 둔 것은 제외), 현재 여유 공간은 약 $((avail_kb / 1024))MB입니다. 공간을 확보한 뒤 다시 실행해 주세요."
+  fi
+}
+
+choose_model() {
   say ""
   say "── 전사 모델 선택 ─────────────────────────────"
   say "받아쓰기 품질을 정하는 모델을 고르세요. 설치되는 모델은 하나입니다."
@@ -1334,18 +1412,34 @@ choose_and_download_model() {
   read -r -p "번호를 입력하세요 (그냥 Enter = 1번 Turbo): " choice
   choice="${choice:-1}"
 
+  # 숫자가 아닌 입력(예: abc, 08)이 산술식에서 변수·8진수로 해석돼
+  # 알아보기 힘든 오류로 죽지 않도록, 허용 번호만 먼저 가린다.
+  case "$choice" in
+    1|2|3) ;;
+    *) die "잘못된 번호입니다: $choice (1, 2, 3 중 하나를 입력해 주세요)" ;;
+  esac
+
   if [ "$choice" = "3" ]; then
     SELECTED_KEY="cohere"
-    download_cohere_model
+    check_disk_space 9000000 "약 9GB" "$MODEL_DIR/$COHERE_MODEL_SUBDIR" "$COHERE_VENV_DIR"
     return
   fi
   local idx=$((choice-1))
-  if [ "$idx" -lt 0 ] || [ "$idx" -ge "${#MODEL_CATALOG[@]}" ]; then
-    die "잘못된 번호입니다: $choice"
-  fi
 
   IFS='|' read -r SELECTED_KEY _name SELECTED_FILE SELECTED_BYTES _size SELECTED_SHA <<< "${MODEL_CATALOG[$idx]}"
   SELECTED_MODEL_PATH="$MODEL_DIR/$SELECTED_FILE"
+  if [ "$SELECTED_KEY" = "large-v3" ]; then
+    check_disk_space 2500000 "약 2.5GB" "$SELECTED_MODEL_PATH" "$SELECTED_MODEL_PATH.part"
+  else
+    check_disk_space 1500000 "약 1.5GB" "$SELECTED_MODEL_PATH" "$SELECTED_MODEL_PATH.part"
+  fi
+}
+
+download_selected_model() {
+  if [ "$SELECTED_KEY" = "cohere" ]; then
+    download_cohere_model
+    return
+  fi
   local url="$HF_BASE/$SELECTED_FILE"
 
   if [ -f "$SELECTED_MODEL_PATH" ] && verify_model_file "$SELECTED_MODEL_PATH" "$SELECTED_SHA"; then
@@ -1358,9 +1452,7 @@ choose_and_download_model() {
   fi
 
   say "모델을 내려받습니다: $SELECTED_FILE"
-  if ! curl -fL -C - --progress-bar "$url" -o "$SELECTED_MODEL_PATH.part"; then
-    die "모델 내려받기가 중단됐습니다. 네트워크를 확인한 뒤 다시 실행하면 이어서 내려받습니다."
-  fi
+  download_resume "$url" "$SELECTED_MODEL_PATH" "$SELECTED_BYTES" "$SELECTED_FILE"
   local actual_bytes
   actual_bytes="$(stat -f%z "$SELECTED_MODEL_PATH.part")"
   if [ "$actual_bytes" != "$SELECTED_BYTES" ]; then
@@ -1419,17 +1511,30 @@ install_cohere_runtime() {
     say "✓ Cohere 전용 Python 환경(venv) 생성: $COHERE_VENV_DIR"
   fi
 
+  # soundfile·soxr도 함께 확인한다: transformers의 오디오 로딩(load_audio)이
+  # WAV 디코딩(soundfile)과 리샘플링(soxr)에 이 둘을 요구하는데, 예전
+  # 설치본에는 빠져 있어 깨끗한 맥에서는 전사 시험이 반드시 실패했다.
+  # 여기서 같이 검사해야 그 상태로 설치된 맥도 다시 실행하면 고쳐진다.
   if "$COHERE_VENV_DIR/bin/python" -c "
-import torch, transformers, sys
+import torch, transformers, soundfile, soxr, sys
 sys.exit(0 if (torch.__version__.startswith('2.16.') and transformers.__version__ == '5.27.1') else 1)
 " 2>/dev/null; then
-    say "✓ Cohere 패키지가 이미 설치돼 있습니다 (torch $COHERE_TORCH_PIN, transformers $COHERE_TRANSFORMERS_PIN)"
+    say "✓ Cohere 패키지가 이미 설치돼 있습니다 (torch $COHERE_TORCH_PIN, transformers $COHERE_TRANSFORMERS_PIN, soundfile, soxr)"
     return
   fi
-  say "Cohere 패키지를 설치합니다 (torch + transformers, 약 2~3GB — 시간이 걸릴 수 있습니다)…"
+  say "Cohere 패키지를 설치합니다 (torch + transformers + soundfile/soxr, 약 2~3GB — 시간이 걸릴 수 있습니다)…"
+  # soundfile/soxr 버전 하한은 transformers $COHERE_TRANSFORMERS_PIN의
+  # [audio] extras 메타데이터와 같다. [audio]를 통째로 설치하지 않는 이유:
+  # 거기 함께 든 torchaudio는 이 서버가 쓰지 않는 단어 타임스탬프 정렬
+  # (align_word_timestamps)용이라, 크고 torch 버전에 묶인 패키지를
+  # 불필요하게 끌어오지 않는다. 전사 경로(apply_transcription_request →
+  # load_audio → decode → generate)에 필요한 오디오 의존성은 둘뿐이다.
   "$COHERE_VENV_DIR/bin/python" -m pip install \
       "torch==$COHERE_TORCH_PIN" "transformers==$COHERE_TRANSFORMERS_PIN" \
+      "soundfile>=0.13.0" "soxr>=0.5.0" \
     || die "Cohere 패키지 설치에 실패했습니다. 네트워크를 확인한 뒤 다시 실행하면 이어서 진행됩니다."
+  "$COHERE_VENV_DIR/bin/python" -c 'import torch, transformers, soundfile, soxr' \
+    || die "Cohere 패키지를 설치했지만 불러오지 못했습니다 (torch/transformers/soundfile/soxr). 위 메시지와 함께 문의해 주세요."
   say "✓ Cohere 실행 환경 준비 완료"
 }
 
@@ -1443,6 +1548,34 @@ sys.exit(0 if (torch.__version__.startswith('2.16.') and transformers.__version_
 #      전사에 쓴 모델의 서비스는 래퍼가 재우지 않고 계속 띄워 둡니다
 #      (선택한 모델 상주 — 래퍼의 _selected_family 규칙).
 # =============================================================================
+wait_for_bootout() {
+  # $1=uid, $2=라벨. bootout은 비동기라, 직후에 같은 라벨을 bootstrap하면
+  # 간헐적으로 "Bootstrap failed: 5: Input/output error"로 죽는다
+  # (재설치·모델 교체 때 실측). 라벨이 실제로 내려갈 때까지 기다린다.
+  local uid="$1" label="$2" i
+  for i in $(seq 1 15); do
+    launchctl print "gui/$uid/$label" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+  return 0  # 오래 걸려도 bootstrap 재시도 쪽에서 마지막으로 판단한다
+}
+
+bootstrap_agent() {
+  # $1=uid, $2=plist 경로, $3=라벨. 경합으로 실패하면 잠깐 기다렸다가
+  # 몇 번 다시 시도하고, 그래도 안 되면 무엇을 해야 하는지 안내한다.
+  local uid="$1" plist="$2" label="$3" attempt err=""
+  for attempt in 1 2 3 4 5; do
+    if err="$(launchctl bootstrap "gui/$uid" "$plist" 2>&1)"; then
+      return 0
+    fi
+    if [ "$attempt" -lt 5 ]; then
+      say "  자동 실행 등록이 잠시 겹쳐서 다시 시도합니다 ($label, ${attempt}/5)…"
+      sleep 2
+    fi
+  done
+  die "자동 실행 등록(LaunchAgent)에 실패했습니다: $label${err:+ — $err} 잠시 뒤 이 스크립트를 다시 실행해 보시고, 그래도 같은 오류가 나면 맥을 재시작한 뒤 다시 실행해 주세요. (launchctl이 root로 다시 실행하라고 해도 sudo로 실행하지 마세요 — 이 서비스는 로그인 사용자용입니다.)"
+}
+
 register_launch_agents() {
   say ""
   say "── 자동 실행 등록 (LaunchAgent) ───────────────"
@@ -1454,6 +1587,10 @@ register_launch_agents() {
   launchctl bootout "gui/$uid/$LABEL_TURBO" 2>/dev/null || true
   launchctl bootout "gui/$uid/$LABEL_REGULAR" 2>/dev/null || true
   launchctl bootout "gui/$uid/$LABEL_COHERE" 2>/dev/null || true
+  wait_for_bootout "$uid" "$LABEL_WRAPPER"
+  wait_for_bootout "$uid" "$LABEL_TURBO"
+  wait_for_bootout "$uid" "$LABEL_REGULAR"
+  wait_for_bootout "$uid" "$LABEL_COHERE"
   rm -f "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist" \
         "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist"
   mkdir -p "$LAUNCH_AGENTS_DIR"
@@ -1480,7 +1617,7 @@ register_launch_agents() {
 </dict>
 </plist>
 EOF
-    launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist"
+    bootstrap_agent "$uid" "$LAUNCH_AGENTS_DIR/$LABEL_TURBO.plist" "$LABEL_TURBO"
   elif [ "$SELECTED_KEY" = "large-v3" ]; then
     cat > "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1500,7 +1637,7 @@ EOF
 </dict>
 </plist>
 EOF
-    launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist"
+    bootstrap_agent "$uid" "$LAUNCH_AGENTS_DIR/$LABEL_REGULAR.plist" "$LABEL_REGULAR"
   else
     # Cohere: 온디맨드 (래퍼가 Cohere 요청이 올 때 kickstart로 깨웁니다)
     cat > "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist" <<EOF
@@ -1523,7 +1660,7 @@ EOF
 </dict>
 </plist>
 EOF
-    launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist"
+    bootstrap_agent "$uid" "$LAUNCH_AGENTS_DIR/$LABEL_COHERE.plist" "$LABEL_COHERE"
   fi
 
   # --- 래퍼 (8000, 상시) — 바인드는 이 컴퓨터의 Tailscale 주소에만 ---
@@ -1553,7 +1690,7 @@ EOF
 </dict>
 </plist>
 EOF
-  launchctl bootstrap "gui/$uid" "$LAUNCH_AGENTS_DIR/$LABEL_WRAPPER.plist"
+  bootstrap_agent "$uid" "$LAUNCH_AGENTS_DIR/$LABEL_WRAPPER.plist" "$LABEL_WRAPPER"
   say "✓ LaunchAgent 등록 완료 (로그인하면 자동 실행됩니다)"
 }
 
@@ -1564,9 +1701,16 @@ wait_for_health() {
   # 래퍼 health 엔드포인트 (GET /api/v1/health) — 앱의 연결 테스트와 같은 경로
   local url="http://$TAILSCALE_IP:$WRAPPER_PORT/api/v1/health"
   local i body
+  HEALTH_UPSTREAM="down"
   for i in $(seq 1 45); do
     body="$(curl -fsS --max-time 3 "$url" 2>/dev/null || echo "")"
     if printf '%s' "$body" | grep -q '"status": "ok"'; then
+      # 래퍼가 응답해도 전사 서비스(upstream)는 아직 안 떠 있을 수 있다
+      # (온디맨드 모델은 전사 시험에서 깨워진다). 실제 상태를 그대로
+      # 기록해 두고, 완료 문구도 그에 맞게 쓴다.
+      if printf '%s' "$body" | grep -q '"upstream": "ok"'; then
+        HEALTH_UPSTREAM="ok"
+      fi
       return 0
     fi
     sleep 2
@@ -1588,8 +1732,16 @@ with wave.open(sys.argv[1], "wb") as w:
     w.setframerate(16000)
     w.writeframes(b"\x00\x00" * 16000)
 PYEOF
+  # 시험 제한 시간은 모델에 맞춘다: Cohere는 콜드 로드만으로 느린 맥에서
+  # 수 분이 걸릴 수 있고, 실패 시 래퍼 자가복구 재기동까지 같은 요청
+  # 안에서 일어나므로, 짧게 잡으면 정상 서버가 실패로 보인다.
+  local smoke_timeout=240
+  case "$SELECTED_KEY" in
+    cohere)   smoke_timeout=600 ;;
+    large-v3) smoke_timeout=360 ;;
+  esac
   local resp
-  resp="$(curl -sS --max-time 240 \
+  resp="$(curl -sS --max-time "$smoke_timeout" \
       -F "file=@$wav;type=audio/wav" \
       -F "model=$SELECTED_KEY" \
       "http://$TAILSCALE_IP:$WRAPPER_PORT/api/v1/transcribe" 2>/dev/null || echo "")"
@@ -1641,11 +1793,23 @@ EOF
 EOF
   fi
 
-  cat <<EOF
+  if [ -n "$TAILSCALE_DNS" ]; then
+    cat <<EOF
   ※ IP 주소($TAILSCALE_IP)로도 같은 서버에 닿습니다:
       http://$TAILSCALE_IP:$WRAPPER_PORT/api/v1/transcribe
      다만 IP는 기기 재설치 등으로 바뀔 수 있어, 위의 이름 주소를 권합니다.
 
+EOF
+  else
+    cat <<'EOF'
+  ※ 이 컴퓨터에는 MagicDNS 이름이 없어 위의 IP 주소로 안내합니다.
+     기기 재설치 등으로 IP가 바뀌면 Tailscale 앱에서 새 주소를 확인해
+     앱 설정을 고쳐 주세요.
+
+EOF
+  fi
+
+  cat <<'EOF'
   주의: 이 컴퓨터가 꺼져 있거나 잠자기 상태이면 전사가 안 됩니다.
         Tailscale이 이 컴퓨터와 폰 양쪽에서 켜져 있어야 합니다.
 
@@ -1663,12 +1827,16 @@ EOF
 main() {
   print_important_notices
   check_macos
-  check_homebrew
   check_tailscale
+  check_homebrew
   check_sleep_settings
   install_tools
+  resolve_tailscale_dns
   install_wrapper
-  choose_and_download_model
+  choose_model
+  # 엔진·실행 환경을 먼저 설치하고 모델은 그다음에 내려받는다.
+  # 순서가 반대면, 엔진 설치가 안 되는 컴퓨터(오래된 macOS 등)에서
+  # 수 GB 모델을 다 받은 뒤에야 실패를 알게 된다.
   if [ "$SELECTED_KEY" = "cohere" ]; then
     # Cohere는 whisper-server를 쓰지 않고 전용 Python 환경으로 돕니다.
     install_cohere_runtime
@@ -1678,6 +1846,7 @@ main() {
     install_engine
     ENGINE_LOG="$LOG_DIR/malgeul-whisper-server.log"
   fi
+  download_selected_model
   register_launch_agents
 
   say ""
@@ -1685,7 +1854,11 @@ main() {
   if ! wait_for_health; then
     die "서버가 응답하지 않습니다. 로그를 확인해 주세요: $LOG_DIR/malgeul-wrapper.log (래퍼), $ENGINE_LOG (전사 서비스). 컴퓨터를 재시작하면 등록된 서비스가 다시 뜨니, 재시작 후에도 안 되면 로그와 함께 문의해 주세요."
   fi
-  say "✓ 서버 응답 확인 완료"
+  if [ "$HEALTH_UPSTREAM" = "ok" ]; then
+    say "✓ 서버 응답 확인 완료 (래퍼와 전사 서비스 모두 응답)"
+  else
+    say "✓ 래퍼 응답 확인 완료 (전사 서비스는 아직 안 떠 있습니다 — 아래 전사 시험에서 깨워서 확인합니다)"
+  fi
 
   say "전사 시험 중입니다 (모델을 처음 불러와 시간이 걸릴 수 있습니다)…"
   if ! smoke_test_transcribe; then
