@@ -58,6 +58,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.sqrt
 import kotlin.math.abs
 
@@ -96,18 +99,36 @@ class DictationAccessibilityService : AccessibilityService() {
     private lateinit var buttonContainer: FrameLayout
     private lateinit var micIcon: ImageView
 
-    // 플로팅 버튼 표시/숨김:
+    // 플로팅 버튼 표시 (v0.8.14, 2026-12-23 재원씨 확정 사양 — v0.8.13의
+    // "상시 표시" 해석을 실기기 피드백으로 바로잡은 것):
     // - overlayEnabled가 꺼져 있으면 오버레이 자체를 내린다. 제어 수단은
     //   앱 설정 화면의 스위치다 (v0.2.26에서 퀵세팅 타일을 제거하고
     //   설정 스위치를 되살렸다 — v0.2.23~v0.2.25에서는 타일이 유일한
     //   수단이었다).
-    // - 켜져 있을 때의 표시 여부는 포커스 연동이 정한다 (v0.2.26, 1.0
-    //   과제 8): 편집 가능한 필드에 포커스가 들어오면 아이콘을 띄우고
-    //   준비를 시작하고, 포커스가 빠지면 숨긴다. 판정은
-    //   FocusLinkStateMachine이 맡고 이 클래스는 액션 실행만 한다.
-    //   종전의 상시 표시 + idle 자동 축소(설계메모 후보 A)는 이 방식으로
-    //   대체돼 제거했다.
+    // - 아이콘은 **편집 가능한 입력 필드에 포커스가 있을 때만** 보인다.
+    //   "상시 표시"란 이 전제 안에서의 얘기다 — 포커스가 남아 있는 동안은
+    //   키보드를 내려도(기존 메시지를 확인하는 중에도) 아이콘이 입력 박스
+    //   기준 앵커 자리에 남아 있어 바로 녹음을 재개할 수 있다. 포커스가
+    //   입력 필드를 떠나면 아이콘은 사라진다(분리 대기 자리에 남기지
+    //   않는다). v0.8.13이 HideIcon을 분리 대기 표시로 실행해 포커스 없는
+    //   화면 구석에 아이콘이 잔류하던 결함의 교정이다. 단, 녹음·세션
+    //   진행 중(ACTIVE)에는 상태 기계가 액션을 내지 않으므로 포커스가
+    //   잠시 빠져도 세션이 끝날 때까지 아이콘이 유지된다.
+    // - 우리 앱 화면과 런처(홈 화면)에서는 종전대로 띄우지 않는다
+    //   (v0.2.31의 억제 규칙 유지 — [iconSuppressed]).
+    // - 포커스 연동 상태 기계(FocusLinkStateMachine)의 HideIcon 액션은
+    //   NO_FOCUS 전이에서만 나오며, 이 클래스는 이를 실제 숨김으로
+    //   실행한다. 필드에 포커스가 있는데 bounds만 얻지 못한 경우에
+    //   한해 분리 대기 자리([anchorIconDetached])를 폴백으로 쓴다.
     private var overlayAttached = false
+
+    /**
+     * 우리 앱 화면·런처가 앞에 있어 아이콘 자체를 띄우지 않는 상태
+     * (v0.2.31 억제 규칙). 포커스 없음(v0.8.14)과 함께 아이콘을
+     * 숨기는 두 가지 사유 중 하나다.
+     * refreshFocusedField가 현재 창의 패키지로 갱신한다.
+     */
+    private var iconSuppressed = false
 
     /**
      * 제스처를 삼킬지(녹음·이동으로 이어지지 않게 할지) 여부.
@@ -122,6 +143,8 @@ class DictationAccessibilityService : AccessibilityService() {
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == SettingsStore.KEY_OVERLAY_ENABLED) {
                 idleHandler.post { applyOverlayEnabled() }
+            } else if (key == SettingsStore.KEY_ICON_SIDE) {
+                idleHandler.post { reanchorIcon() }
             } else if (key == SettingsStore.KEY_BLUETOOTH_MIC) {
                 idleHandler.post { applyBluetoothMicToggle() }
             }
@@ -164,11 +187,6 @@ class DictationAccessibilityService : AccessibilityService() {
     /** 전사 큐가 돌고 있는 동안 true — 플로팅 아이콘의 파형 표시 판단. */
     @Volatile
     private var transcribeBusy = false
-
-    // 키보드 내림 시 아이콘 숨김 (v0.8): 키보드가 내려가면 세션 중이
-    // 아닌 한 아이콘을 숨기고, 키보드가 다시 올라오면 되돌린다.
-    private var hiddenByKeyboard = false
-    private var lastKeyboardVisible: Boolean? = null
 
     private val exceptionHandler = CoroutineExceptionHandler { _, e ->
         Log.e(TAG, "코루틴 예외", e)
@@ -221,27 +239,102 @@ class DictationAccessibilityService : AccessibilityService() {
      * 필드 영역과 같다.
      */
     private var focusedAnchorBounds: Rect? = null
-    private var focusedAnchorGapDp: Int = 24
+
+    /** 포커스 필드 노드의 클래스명 — 앵커 진단 표시용 (v0.8.15). */
+    private var focusedFieldClassName: String? = null
 
     /**
-     * 활성 창의 영역 (v0.2.35). 아이콘 위치의 1차 기준 — 창의 오른쪽
-     * 끝에서 안쪽으로, 아래쪽 끝에서 위쪽으로 고정 dp만큼 떨어진
-     * 자리다. 필드·컨테이너 탐색은 앱마다 잡히는 노드가 달라 계속
-     * 어긋났고 (뮤즈 앱의 편집 노드는 텍스트 한 줄 영역뿐이라 바
-     * 위쪽을 찾을 수 없었다), 창 모서리 기준은 기종·앱과 무관하게
-     * 일정하다. 캡처 실측으로 위스퍼 플로우 버튼 자리와 대조해
-     * 상수를 정했다: 버튼 오른쪽 끝 = 창 오른쪽 끝 − 28dp, 버튼
-     * 아래쪽 끝 = 창 아래쪽 끝 − 66dp (키보드가 올라오면 창이
-     * 줄어들어 그 아래쪽 끝이 곧 입력 바의 아래쪽 끝이다).
+     * [focusedAnchorBounds]를 제공한 노드의 클래스명 — 앵커 진단
+     * 표시용 (v0.8.15). 바 컨테이너를 찾지 못해 필드 영역 복사본이
+     * 들어간 경우에는 필드의 클래스명과 같다.
+     */
+    private var focusedAnchorClassName: String? = null
+
+    /** [focusedAnchorBounds]가 필드 복사본이 아닌 실제 바 컨테이너인지 — 앵커 진단의 소스 표기용 (v0.8.15). */
+    private var focusedAnchorIsBar: Boolean = false
+
+    /** 포커스 필드가 속한 앱 패키지 — 앵커 진단 표시용 (v0.8.15). */
+    private var focusedFieldPackage: String? = null
+
+    /**
+     * 마지막 앵커 시도의 실패 사유 메모 (v0.8.15). 앵커를 걸지 못한
+     * 채 폴백으로 물러날 때 진단 문구의 verdict에 이어 붙는다.
+     */
+    private var lastAnchorAttemptNote: String = ""
+
+    /**
+     * 마지막 앵커가 노린 버튼 아래쪽 끝의 화면 좌표 (v0.8.16).
+     * 적용 뒤 실측 보정([scheduleAnchorCorrection])의 목표값이다.
+     * 앵커가 새로 걸릴 때마다 갱신되고, 숨김·분리·임시 위치에서는
+     * 비운다(null) — 보정은 앵커 자리에서만 의미가 있다.
+     */
+    private var anchorTargetButtonBottom: Int? = null
+
+    /** 실측 보정의 연속 적용 횟수 — 진동·무한 루프 방지용 상한 카운터 (v0.8.16). */
+    private var anchorCorrectionCount: Int = 0
+
+    /**
+     * 마지막으로 실측 보정을 적용한 상태의 서명 (v0.8.17 진동 차단).
+     * 서명은 필드 키 + 키보드 상단 + 앵커 목표(버튼 하단)로 만든다.
+     * 보정이 한 번 적용된 상태에서는, 같은 서명의 재평가·재보정을
+     * 전부 차단한다 — v0.8.16 실기기에서 보정 → 레이아웃 이벤트 →
+     * 재앵커(카운터 리셋) → 재보정이 반복되며 버튼이 계속 미끄러지듯
+     * 흔들린 것의 재발 방지다. 서명은 필드가 바뀌거나 포커스를
+     * 잃으면 비워진다.
+     */
+    private var lastCorrectedSignature: String? = null
+
+    /** [lastCorrectedSignature] 상태에서 보정이 확정한 창의 y (v0.8.17). */
+    private var lastCorrectedY: Int? = null
+
+    /**
+     * 마지막으로 창 시스템에 실제로 적용한 레이아웃 키 (v0.8.17).
+     * (x, y, 측정 너비, 측정 높이)가 전부 같으면 [refreshOverlayLayout]이
+     * updateViewLayout을 건너뛴다 — 같은 좌표의 재적용은 위치를
+     * 바꾸지 않으면서 레이아웃 이벤트만 다시 일으켜 진동의 연료가
+     * 되기 때문이다. 직접 updateViewLayout을 부르는 경로(드래그·
+     * 초기 배치)도 적용 뒤 이 키를 함께 갱신한다.
+     */
+    private var lastAppliedLayoutKey: List<Int>? = null
+
+    /**
+     * 앵커 진단 문구의 구성 요소 (v0.8.16에서 필드로 분리). 적용 직후
+     * 기록과, 레이아웃 뒤 실측 보정이 덧붙이는 기록이 같은 문구를
+     * 공유해야 해서, [recordAnchorDiagnostics]가 요소만 저장하고
+     * 실제 문구는 [renderAnchorDiagnostics]가 조립한다.
+     */
+    private var diagSource: String = "-"
+    private var diagBounds: Rect? = null
+    private var diagVerdict: String = "-"
+    private var diagDecision: AnchorMath.Decision? = null
+    private var diagFallbackRef: String? = null
+
+    /** 마지막 앵커 판정 시점의 측정값 — 진단의 'view:' 줄용 (v0.8.16). */
+    private var diagViewWidth: Int = 0
+    private var diagViewHeight: Int = 0
+    private var diagButtonInset: Int = 0
+    private var diagButtonHeight: Int = 0
+
+    /**
+     * 레이아웃 뒤 실측 줄 (v0.8.16). 보정 패스가 적용 후
+     * getLocationOnScreen으로 읽은 창·버튼의 실제 위치와 보정량을
+     * 남긴다 — 다음 검증에서 params.y와 실제 위치의 차이를 한 번에
+     * 읽을 수 있게 하는 것이 목적이다.
+     */
+    private var diagPostLayout: String? = null
+
+    /**
+     * 활성 창의 영역. v0.2.35~v0.8.12에서는 아이콘 위치의 1차 기준
+     * (창 모서리 기준 앵커)이었으나, v0.8.13의 입력 박스 기준 상대
+     * 배치에서는 앵커가 직접 쓰지 않는다 — 포커스 추적 기록으로만
+     * 남겨 둔다. v0.8.15부터는 분리 대기 폴백의 기준 하단(창 하단)
+     * 으로도 쓴다.
      */
     private var focusedWindowBounds: Rect? = null
 
-    // 아이콘 드래그 보정 (v0.2.40). lastAnchor는 앵커가 마지막으로
-    // 계산한 순수 위치(오프셋 적용 전)이고, 사용자가 끌어서 옮기면
-    // 그 차이가 SettingsStore의 오프셋으로 저장돼 이후 앵커마다
-    // 더해진다.
-    private var lastAnchorX: Int = 0
-    private var lastAnchorY: Int = 0
+    // 아이콘 드래그 판정용 시작점 (v0.2.40). v0.8.13부터 드래그는
+    // 위치를 저장하지 않는다 — 끌기 시작하면 세션을 취소하는 안전
+    // 판정만 남기고, 손을 떼면 상대 앵커 자리로 되돌린다.
     private var dragStartRawX: Float = 0f
     private var dragStartRawY: Float = 0f
     private var dragStartParamsX: Int = 0
@@ -252,6 +345,11 @@ class DictationAccessibilityService : AccessibilityService() {
     // 창 내용 변경 이벤트는 연속으로 쏟아질 수 있어, 포커스 재평가를
     // 하나로 합쳐 짧게 미뤄 실행한다 (v0.2.27 필드 추종).
     private val contentReevalRunnable = Runnable { refreshFocusedField() }
+
+    // 창 구성 변경 이벤트(키보드 개폐·분할화면 전환 등)도 전환 도중
+    // 연속으로 올 수 있어, 재평가를 하나로 합쳐 짧게 미뤄 실행한다
+    // (v0.8.17 — 전환이 끝난 bounds로 한 번만 앵커를 다시 맞춘다).
+    private val windowsChangedReevalRunnable = Runnable { refreshFocusedField() }
 
     // 지금 아이콘에 적용돼 있는 외형이 대기(WAITING) 형태인지 (v0.2.27).
     // 레이아웃 기본값은 사용 중 형태(불투명 남색)이므로 false로 시작하고,
@@ -282,10 +380,6 @@ class DictationAccessibilityService : AccessibilityService() {
 
     private var layoutParams: WindowManager.LayoutParams? = null
 
-    // 키보드 회피로 버튼을 위로 올려 둔 동안, 원래 Y 위치를 보관한다.
-    // 키보드가 내려가면 이 값으로 복귀한다. 필드 앵커가 새 위치를 정하면 비운다.
-    private var preKeyboardY: Int? = null
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         // 실연결(liveness)의 기준점 (v0.2.4): 시스템이 이 서비스를 실제로
@@ -295,6 +389,10 @@ class DictationAccessibilityService : AccessibilityService() {
         // 인스턴스 유무로 판단한다.
         liveInstance = this
         settingsStore = SettingsStore(applicationContext)
+        // 좌표계 구조 수정(v0.8.17)에 맞춰, 종전 드래그 보정 오프셋의
+        // 잔재 키를 한 번만 정리한다 — v0.8.13에서 읽기를 폐지했지만
+        // 기존 설치의 설정 파일에는 키 자체가 남아 있을 수 있다.
+        settingsStore.clearLegacyIconOffsetsOnce()
         apiClient = WhisperApiClient(settingsStore)
         transcriptionStore = TranscriptionStore(applicationContext)
         setupFloatingButton()
@@ -324,10 +422,24 @@ class DictationAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            // 좌표 원점 정렬 (v0.8.17, 설화씨 소스 검토 반영).
+            // getBoundsInScreen은 상태바·컷아웃을 포함한 화면 최상단을
+            // y=0으로 돌려주는데, 이 플래그들이 없으면 창의 params.y=0이
+            // 상태바 아래에서 시작해 앵커 계산이 통째로 그만큼(실측
+            // 80~130px) 아래로 밀렸다. 창이 화면 전체 좌표계에 놓이도록
+            // 명시해 두 좌표계의 원점을 일치시킨다.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // 인셋을 창 배치에서 빼지 않는다 — 좌표는 화면 경계
+                // ([currentScreenBounds]) 기준으로만 다룬다.
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
             x = 0
             y = 0
         }
@@ -370,10 +482,12 @@ class DictationAccessibilityService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // 드래그 이동 (v0.2.40 재원씨 요청으로 복원): 일정 거리
-                    // 이상 끌면 이동으로 판정하고, 이 터치로 시작된 세션이
-                    // 있으면 취소한다 — 위치 조정 의도를 녹음으로 오인하지
-                    // 않기 위해서다. 손을 떼면 보정 오프셋이 저장된다.
+                    // 드래그 이동 (v0.2.40): 일정 거리 이상 끌면 이동으로
+                    // 판정하고, 이 터치로 시작된 세션이 있으면 취소한다 —
+                    // 위치 조정 의도를 녹음으로 오인하지 않기 위해서다.
+                    // v0.8.13부터 끌기 중의 이동은 임시 표시일 뿐 위치로
+                    // 저장되지 않고, 손을 떼면 상대 앵커 자리로 되돌아간다
+                    // (절대 좌표 저장 폐지).
                     val params = layoutParams
                     if (params != null) {
                         val dx = event.rawX - dragStartRawX
@@ -401,6 +515,11 @@ class DictationAccessibilityService : AccessibilityService() {
                                 dragStartParamsY + dy.toInt(), vh
                             )
                             windowManager?.updateViewLayout(floatingView, params)
+                            // 직접 적용한 좌표도 레이아웃 키에 반영해
+                            // 둔다 (v0.8.17 — [refreshOverlayLayout]의
+                            // 동일 적용 건너뜀이 낡은 키로 오판하지
+                            // 않게).
+                            lastAppliedLayoutKey = listOf(params.x, params.y, vw, vh)
                         }
                     }
                     true
@@ -408,21 +527,12 @@ class DictationAccessibilityService : AccessibilityService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     idleHandler.removeCallbacks(longPressCancelRunnable)
                     if (draggingNow) {
-                        // 드래그 종료 — 앵커 순수 위치와의 차이를 보정
-                        // 오프셋으로 저장한다 (v0.2.40).
+                        // 드래그 종료 — 위치는 저장하지 않고 현재 맥락의
+                        // 상대 앵커 자리로 되돌린다 (v0.8.13).
                         draggingNow = false
                         swallowGesture = false
                         touchStartedRecording = false
-                        val params = layoutParams
-                        if (params != null) {
-                            settingsStore.iconOffsetX = params.x - lastAnchorX
-                            settingsStore.iconOffsetY = params.y - lastAnchorY
-                            Log.i(
-                                TAG,
-                                "아이콘 오프셋 저장: x=${settingsStore.iconOffsetX} " +
-                                    "y=${settingsStore.iconOffsetY}"
-                            )
-                        }
+                        reanchorIcon()
                     } else if (swallowGesture) {
                         swallowGesture = false
                     } else if (longPressFired) {
@@ -460,15 +570,24 @@ class DictationAccessibilityService : AccessibilityService() {
         try {
             wm.addView(floatingView, params)
             overlayAttached = true
+            // 새로 붙은 창에는 레이아웃 키 기록이 없다 (v0.8.17).
+            lastAppliedLayoutKey = null
         } catch (e: Exception) {
             Log.w(TAG, "플로팅 뷰 추가 실패", e)
             return
         }
-        // 임시 기본 위치(오른쪽 하단 모서리)에 둔다 — 실제로 보일 때는 필드 앵커가 위치를 정한다.
+        // 임시 기본 위치(설정된 쪽 엣지의 하단)에 둔다 — 이후 위치는
+        // 입력 박스 기준 상대 앵커가 정한다.
         floatingView.post { placeButtonInitially() }
-        // 포커스 연동 (v0.2.26): 붙인 직후에는 숨겨 둔다 — 아이콘은 편집
-        // 가능한 필드에 포커스가 들어올 때만 보인다.
+        // 표시 여부 (v0.8.14): 아이콘은 편집 필드에 포커스가 있을 때만
+        // 보인다. 붙인 직후에는 숨긴 채로 두고, refreshFocusedField가
+        // 포커스된 필드를 확인하면 ShowIcon 경로(showFocusIcon)가
+        // 앵커 자리에 띄운다. 우리 앱·런처 억제 판정도 같은 경로가 맡는다.
         floatingView.visibility = View.GONE
+        floatingView.post {
+            applyIconAppearance()
+            refreshFocusedField()
+        }
         // 버튼이 떠 있는 동안 블루투스 링크를 예열해 둔다 (v0.2.2) —
         // 녹음 시작 시 SCO 연결 대기를 없애기 위해서다. 토글이 꺼져 있거나
         // 기기가 없으면 라우터가 조용히 물러난다.
@@ -488,9 +607,18 @@ class DictationAccessibilityService : AccessibilityService() {
         // 포커스 연동 상태도 비운다 — 다시 붙을 때는 포커스 진입부터 새로 시작한다.
         disarmPrepTimeout()
         focusLink.reset()
+        anchorTargetButtonBottom = null
+        lastCorrectedSignature = null
+        lastCorrectedY = null
+        lastAppliedLayoutKey = null
+        iconSuppressed = false
         focusedFieldBounds = null
         focusedAnchorBounds = null
         focusedWindowBounds = null
+        focusedFieldClassName = null
+        focusedAnchorClassName = null
+        focusedAnchorIsBar = false
+        focusedFieldPackage = null
         try {
             windowManager?.removeView(floatingView)
         } catch (e: Exception) {
@@ -518,7 +646,11 @@ class DictationAccessibilityService : AccessibilityService() {
         for (action in actions) {
             when (action) {
                 is FocusLinkStateMachine.Action.ShowIcon -> showFocusIcon()
-                FocusLinkStateMachine.Action.HideIcon -> hideFocusIcon()
+                // 표시 사양 (v0.8.14): 상태 기계의 HideIcon은 NO_FOCUS
+                // 전이(포커스된 편집 필드가 없음)에서만 나오므로, 실제로
+                // 숨김으로 실행한다. v0.8.13이 분리 대기 아이콘으로 전환해
+                // 포커스 없는 화면에 아이콘이 잔류하던 결함의 교정 지점.
+                FocusLinkStateMachine.Action.HideIcon -> hideIcon()
                 FocusLinkStateMachine.Action.BeginPreparation -> {
                     // v0.2.39 (재원씨 지적): 포커스만으로 녹음을 시작하지
                     // 않는다 — 파일명 수정처럼 받아쓰기 의도가 없는 입력
@@ -538,15 +670,21 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 아이콘 외형을 포커스 연동 상태에 맞춘다 (v0.2.27).
+     * 아이콘 외형을 포커스 연동 상태에 맞춘다 (v0.2.27, 투명도는 v0.8.13).
      *
-     * - WAITING(아이콘은 보이지만 준비·녹음 세션이 없음): 대기 외형 —
-     *   투명 배경 + 흰색 테두리 1dp(floating_waiting_bg)에 마이크 글리프
-     *   흰색 틴트. 종전 idle 축소 상태의 "흰색 아이콘"이다.
+     * - WAITING·NO_FOCUS(준비·녹음 세션이 없음): 대기 외형 — 이중 톤
+     *   원반(floating_waiting_bg: 어두운 바깥 테두리 + 밝은 원반 +
+     *   흰 안쪽 테두리)에 마이크 글리프 어두운 틴트
+     *   ([WAITING_GLYPH_COLOR]), 그리고 오버레이 전체를 반투명
+     *   ([WAITING_ICON_ALPHA])하게 흐릿하게 둔다. v0.8.15까지의
+     *   '투명 채움 + 흰 테두리 + 흰 글리프'는 흰 배경 앱(페이스북
+     *   등)에서 alpha와 겹쳐 거의 보이지 않아 v0.8.16에서 이중 톤으로
+     *   바꿨다 — 흐릿함(0.45)은 유지하되 밝은·어두운 배경 양쪽에서
+     *   실루엣과 글리프가 읽히게 한다. NO_FOCUS에서는 v0.8.14부터
+     *   아이콘 자체가 숨겨져 있어 외형은 보이지 않지만, 판정 자체는
+     *   같은 대기 외형으로 유지한다.
      * - PREPARING·ACTIVE(준비 시작~녹음~전사·삽입 종료): 사용 중 외형 —
-     *   불투명 남색 원(floating_button_bg)에 틴트 해제.
-     * - NO_FOCUS: 아이콘이 숨겨져 있어 건드리지 않는다. 다음 표시는
-     *   항상 준비 진입(PREPARING)과 함께 오므로 그때 이 함수가 맞춘다.
+     *   불투명 남색 원(floating_button_bg)에 틴트 해제, 투명도 1.0.
      *
      * 상태 기계의 WAITING·ACTIVE 전이 중에는 빈 액션 목록을 돌려주는
      * 경우가 있어(준비 정산·세션 종료 통지) 액션 단위가 아니라 전이 뒤
@@ -555,20 +693,14 @@ class DictationAccessibilityService : AccessibilityService() {
      */
     private fun applyIconAppearance() {
         if (!::buttonContainer.isInitialized || !::micIcon.isInitialized) return
-        if (focusLink.state == FocusLinkStateMachine.State.NO_FOCUS) {
-            // 아이콘 자체가 숨겨지는 상태 — 파형도 함께 멈춘다.
-            if (::waveformView.isInitialized) {
-                waveformView.stopAnimation()
-                waveformView.visibility = View.GONE
-                micIcon.visibility = View.VISIBLE
-            }
-            return
-        }
         // 전사 중 파형 (v0.8): 큐가 도는 동안은 마이크 대신 파형을 보인다.
         // 작은 아이콘에서도 전사 중임이 읽히도록, 상태 전이(대기 마이크 →
         // 녹음 → 파형 → 완료 후 마이크 복귀)가 플로팅 안에서 완결된다.
+        // 전사 표시는 대기 외형보다 먼저 맞춘다 — 아이콘이 떠 있는
+        // 동안(포커스 유지 중)의 전사 진행이 바로 읽혀야 하기 때문이다.
         if (transcribeBusy && ::waveformView.isInitialized) {
             buttonContainer.setBackgroundResource(R.drawable.floating_button_bg)
+            floatingView.alpha = ACTIVE_ICON_ALPHA
             micIcon.visibility = View.GONE
             if (waveformView.visibility != View.VISIBLE) {
                 waveformView.visibility = View.VISIBLE
@@ -583,24 +715,27 @@ class DictationAccessibilityService : AccessibilityService() {
             waveformView.visibility = View.GONE
             micIcon.visibility = View.VISIBLE
             iconShowsWaitingAppearance = !when (focusLink.state) {
-                FocusLinkStateMachine.State.WAITING -> true
+                FocusLinkStateMachine.State.WAITING,
+                FocusLinkStateMachine.State.NO_FOCUS -> true
                 else -> false
             }
         }
         val waiting = when (focusLink.state) {
             FocusLinkStateMachine.State.WAITING -> true
+            FocusLinkStateMachine.State.NO_FOCUS -> true
             FocusLinkStateMachine.State.PREPARING,
             FocusLinkStateMachine.State.ACTIVE -> false
-            FocusLinkStateMachine.State.NO_FOCUS -> return
         }
         if (waiting == iconShowsWaitingAppearance) return
         iconShowsWaitingAppearance = waiting
         if (waiting) {
             buttonContainer.setBackgroundResource(R.drawable.floating_waiting_bg)
-            micIcon.setColorFilter(Color.WHITE)
+            micIcon.setColorFilter(WAITING_GLYPH_COLOR)
+            floatingView.alpha = WAITING_ICON_ALPHA
         } else {
             buttonContainer.setBackgroundResource(R.drawable.floating_button_bg)
             micIcon.clearColorFilter()
+            floatingView.alpha = ACTIVE_ICON_ALPHA
         }
     }
 
@@ -617,138 +752,491 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 아이콘을 포커스된 필드의 우상단 모서리에 띄운다 (v0.2.26, 앵커
-     * 사양은 v0.2.27에서 고정). bounds를 얻지 못했으면 임시 기본
-     * 위치(placeButtonInitially)로 폴백한다.
+     * 아이콘을 입력 박스 기준 상대 앵커 자리에 띄운다 (v0.8.13).
+     * 앵커 기준 bounds를 얻지 못했으면 분리 대기 자리로 폴백한다.
      */
     private fun showFocusIcon() {
         if (!overlayAttached) return
-        val bounds = focusedAnchorBounds ?: focusedFieldBounds
-        if (anchorIconSmart()) {
-            // 1차 앵커(키보드/창)가 위치를 정했다 (v0.2.38).
-        } else if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
-            Log.i(TAG, "앵커(필드 폴백): bounds=$bounds")
-            anchorIconToField(bounds)
-        } else {
-            Log.i(TAG, "앵커 없음 — 기본 위치로 표시 (bounds=$bounds)")
-            placeButtonInitially()
+        if (iconSuppressed) {
+            floatingView.visibility = View.GONE
+            return
+        }
+        if (!anchorIconSmart()) {
+            Log.i(TAG, "앵커 없음 — 분리 대기 자리로 표시")
+            anchorIconDetached()
         }
         floatingView.visibility = View.VISIBLE
         refreshOverlayLayout()
+        scheduleAnchorCorrection()
     }
 
     /**
-     * 아이콘을 포커스 필드의 오른쪽 위 모서리에 고정한다 (v0.2.27).
-     *
-     * 앵커 계산 (화면 좌표, 오버레이 창 기준):
-     * - 가로: 오버레이 오른쪽 끝을 입력 상자 오른쪽 끝에서
-     *   FIELD_ANCHOR_RIGHT_INSET_DP만큼 왼쪽에 맞춘다.
-     *   clampButtonX가 화면 오른쪽 끝을 넘지 않게 한다.
-     * - 세로: 앵커 영역 아래쪽 끝을 기준으로 (영역 높이 +
-     *   focusedAnchorGapDp)만큼 위로 올려, 버튼 아래쪽 끝이 영역
-     *   위쪽 경계보다 gap만큼 위에 있게 한다. 바 영역 기준이면
-     *   gap 10dp (위스퍼 플로우 자리 실측), 필드 영역 폴백이면 24dp.
-     *   버튼이 입력창을 전혀 가리지 않는다.
-     *   오버레이는 [라벨+버튼] 구조라 창의 y는 버튼 아래쪽 끝
-     *   (= 오버레이 아래쪽 끝)에서 전체 높이를 뺀 값이다 — 라벨이
-     *   붙어도 버튼 자리는 그대로다.
-     *
-     * v0.2.40부터는 사용자가 끌어서 보정할 수 있다 — 순수 앵커 위치에
-     * 저장된 오프셋이 더해진다 (applyAnchorPosition). 필드가 움직이면
-     * refreshFocusedField의 같은-필드 재통보 경로가 이 함수를 다시
-     * 불러 따라가게 한다.
-     */
-    private fun anchorIconToField(bounds: Rect) {
-        val params = layoutParams ?: return
-        val (viewWidth, viewHeight) = measureOverlaySize()
-        val density = resources.displayMetrics.density
-        val gapPx = (focusedAnchorGapDp * density).toInt()
-        val insetPx = (FIELD_ANCHOR_RIGHT_INSET_DP * density).toInt()
-        val pureX = clampButtonX(bounds.right - insetPx - viewWidth, viewWidth)
-        // 세로는 아래쪽 끝 기준: 상자 아래 끝에서 (상자 높이 + gap)만큼
-        // 위가 버튼 아래쪽 끝이다 (v0.2.33).
-        val pureY = clampButtonY(
-            bounds.bottom - bounds.height() - gapPx - viewHeight, viewHeight
-        )
-        applyAnchorPosition(pureX, pureY, viewWidth, viewHeight)
-        // 필드 위치가 새 기준이다 — 키보드 회피 복귀 예약은 취소한다.
-        preKeyboardY = null
-    }
-
-    /**
-     * 앵커가 계산한 순수 위치를 기록하고, 사용자의 드래그 보정
-     * 오프셋을 더해 실제 위치로 적용한다 (v0.2.40).
+     * 앵커가 계산한 위치를 화면 범위로 clamp해 그대로 적용한다.
+     * 단, 같은 상태(필드·키보드·앵커 목표)에서 이미 실측 보정이
+     * 확정해 둔 y가 있으면 계산값으로 되돌리지 않고 보정 위치를
+     * 유지한다 (v0.8.17 진동 차단 — 재평가가 보정을 되돌리고
+     * 재보정이 다시 움직이는 왕복을 끊는다).
      */
     private fun applyAnchorPosition(pureX: Int, pureY: Int, viewWidth: Int, viewHeight: Int) {
         val params = layoutParams ?: return
-        lastAnchorX = pureX
-        lastAnchorY = pureY
-        params.x = clampButtonX(pureX + settingsStore.iconOffsetX, viewWidth)
-        params.y = clampButtonY(pureY + settingsStore.iconOffsetY, viewHeight)
+        params.x = clampButtonX(pureX, viewWidth)
+        var clampedY = clampButtonY(pureY, viewHeight)
+        val correctedY = lastCorrectedY
+        if (correctedY != null && lastCorrectedSignature != null) {
+            val prospectiveTarget =
+                AnchorMath.buttonBottomForWindowY(clampedY, currentButtonBottomInset())
+            if (correctionSignature(prospectiveTarget) == lastCorrectedSignature) {
+                clampedY = correctedY
+            }
+        }
+        params.y = clampedY
     }
 
     /**
-     * 아이콘 위치의 1차 앵커 (v0.2.38). 로그 실측으로 확정된 사실:
-     * 폴드6 커버 화면에서 뮤즈 앱 창은 키보드가 올라와도 줄지 않고
-     * 전체 화면(968x2376) 그대로다 — 창 모서리 기준(v0.2.35/36)은
-     * 버튼을 실제 입력 바보다 약 850px 아래에 뒀다. 입력 바는 항상
-     * 키보드 바로 위에 붙어 있으므로, 키보드 위쪽 경계에서 바
-     * 높이+간격만큼 위가 정위치다. 키보드가 없을 때는 바가 화면
-     * 아래쪽에 있으므로 창 아래쪽 끝에서 큰 lift로 대응한다.
-     * 가로 위치는 창 오른쪽 끝 기준이 실측과 맞았다.
-     * 앵커를 적용했으면 true를 돌려준다.
+     * 설정된 쪽 화면 엣지에서 일정 간격 안쪽의 x 좌표 (v0.8.13).
+     * 기본은 오른쪽 엣지, 사용자가 설정에서 왼쪽을 고르면 왼쪽 엣지.
+     */
+    private fun edgeAnchoredX(viewWidth: Int): Int {
+        val metrics = resources.displayMetrics
+        val margin = (EDGE_MARGIN_DP * metrics.density).toInt()
+        return if (settingsStore.iconSide == SettingsStore.ICON_SIDE_LEFT) {
+            clampButtonX(margin, viewWidth)
+        } else {
+            // 화면 너비는 clamp와 같은 기준(currentScreenBounds)으로
+            // 잡는다 (v0.8.17).
+            clampButtonX(screenWidthPx() - margin - viewWidth, viewWidth)
+        }
+    }
+
+    /**
+     * 아이콘 위치의 앵커 (v0.8.13, 후보 선택은 v0.8.15에서 재작성).
+     *
+     * 앵커 계산 (화면 좌표, 오버레이 창 기준):
+     * - 가로: 화면 엣지 기준 — 설정된 쪽(기본 오른쪽, 설정에서 왼쪽)
+     *   엣지에서 [EDGE_MARGIN_DP]만큼 안쪽. 입력 상자의 가로 위치에는
+     *   의존하지 않는다.
+     * - 세로: 버튼 아래쪽 끝(= 오버레이 아래쪽 끝)이 입력 박스 상단
+     *   경계에서 [AnchorMath.GAP_PX]만큼 위에 있게 한다. 버튼이
+     *   입력창을 전혀 가리지 않는다. 오버레이는 [라벨+버튼] 구조라
+     *   창의 y는 버튼 아래쪽 끝에서 전체 높이를 뺀 값이다 — 라벨이
+     *   붙어도 버튼 자리는 그대로다. 위에 공간이 없으면 입력 박스
+     *   아래에 붙이는 규칙(v0.8.14)까지, 순수 판정은 [AnchorMath]가
+     *   맡는다. v0.8.16에서는 여기서 적용한 y를 1차 근사로 보고 적용
+     *   뒤 실측 보정([scheduleAnchorCorrection])이 최종 위치를
+     *   확정했지만, v0.8.17에서 오차의 구조적 원인(창 좌표 원점과
+     *   bounds 좌표계의 불일치)을 LayoutParams 플래그로 정렬한
+     *   뒤로는 계산한 y가 그대로 확정값이다 — 실측 보정은 분할화면·
+     *   팝업 같은 예외 모드에서만 도는 안전망으로 축소됐다.
+     *
+     * 후보는 입력 바 영역 → 필드 영역 순으로 시도한다. v0.8.14까지는
+     * 바 영역 하나만 검사해, 그것이 과대하다는 이유로 필드 영역이
+     * 정상인데도 폴백으로 떨어지는 일이 있었다. v0.8.15에서는 ① 정상
+     * bounds를 가진 후보를 먼저 찾고 ② 전부 과대하면 bottom 기준
+     * 추정([AnchorMath.Mode.ABOVE_ESTIMATE])으로라도 앵커를 건다.
+     * 그래도 걸 수 없을 때만(둘 다 없거나 빈 영역) false —
+     * 호출부가 분리 대기 폴백으로 물러난다. 모든 판정은 앵커 진단
+     * ([recordAnchorDiagnostics])에 남는다.
+     *
+     * 위치는 절대 좌표로 저장하지 않고, 포커스·창 변화 때마다 이
+     * 상대 계산으로 다시 정한다 — 폴더블 접힘/펼침, 앱마다 다른 입력
+     * 박스 위치, 키보드·첨부 패널 높이 차이가 전부 입력 박스 위치
+     * 하나로 흡수되는 것이 이 사양의 설계 의도다. 필드가 움직이면
+     * refreshFocusedField의 같은-필드 재통보 경로가 이 함수를 다시
+     * 불러 따라가게 한다.
      */
     private fun anchorIconSmart(): Boolean {
-        val params = layoutParams ?: return false
-        val win = focusedWindowBounds ?: return false
+        if (layoutParams == null) return false
         val (viewWidth, viewHeight) = measureOverlaySize()
-        val density = resources.displayMetrics.density
-        val pureX = clampButtonX(
-            win.right - (ANCHOR_RIGHT_INSET_DP * density).toInt() - viewWidth,
-            viewWidth
-        )
-        val keyboardTop = currentKeyboardTop()
-        if (keyboardTop != null) {
-            val pureY = clampButtonY(
-                keyboardTop - (KB_ANCHOR_LIFT_DP * density).toInt() - viewHeight,
-                viewHeight
-            )
-            applyAnchorPosition(pureX, pureY, viewWidth, viewHeight)
-            Log.i(
-                TAG,
-                "앵커(키보드): top=$keyboardTop -> x=${params.x} y=${params.y} " +
-                    "overlay=${viewWidth}x$viewHeight"
-            )
+        // 진단용 측정값 (v0.8.16): 창 측정 크기와, 레이아웃이 잡힌
+        // 뒤에 읽을 수 있는 창 안 버튼 위치(오프셋+높이)를 남긴다.
+        diagViewWidth = viewWidth
+        diagViewHeight = viewHeight
+        diagButtonHeight = if (::buttonContainer.isInitialized) {
+            buttonContainer.height.takeIf { it > 0 }
+                ?: buttonContainer.measuredHeight
         } else {
-            val pureY = clampButtonY(
-                win.bottom - (WINDOW_DOWN_LIFT_DP * density).toInt() - viewHeight,
-                viewHeight
-            )
-            applyAnchorPosition(pureX, pureY, viewWidth, viewHeight)
+            0
+        }
+        diagButtonInset = laidOutButtonBottomInset() ?: viewHeight
+        val metrics = resources.displayMetrics
+        // 화면 높이는 bounds와 같은 전체 화면 좌표계 기준으로 잡는다
+        // (v0.8.17 — [currentScreenBounds]).
+        val screenHeight = screenHeightPx()
+        val keyboardTop = currentKeyboardTop()
+        val candidates = ArrayList<Pair<String, Rect>>(2)
+        focusedAnchorBounds?.let {
+            candidates.add((if (focusedAnchorIsBar) "bar" else "field") to it)
+        }
+        focusedFieldBounds?.let { candidates.add("field" to it) }
+        // 1차: 정상 bounds를 가진 후보로 정확히 앵커한다.
+        for ((source, b) in candidates) {
+            if (AnchorMath.classify(b.width(), b.height(), screenHeight) !=
+                AnchorMath.BoundsKind.NORMAL
+            ) {
+                continue
+            }
+            val d = AnchorMath.anchorDecision(
+                b.top, b.bottom, b.width(), b.height(),
+                viewHeight, screenHeight, metrics.density, keyboardTop
+            ) ?: continue
+            applyAnchorPosition(edgeAnchoredX(viewWidth), d.y, viewWidth, viewHeight)
+            noteAnchorTarget()
+            recordAnchorDiagnostics(source, b, "accepted", d, null)
+            Log.i(TAG, "앵커($source): bounds=$b -> x=${layoutParams?.x} y=${layoutParams?.y}")
+            return true
+        }
+        // 2차: 전부 과대 bounds — 통째로 버리지 않고 bottom 기준으로
+        // 입력 바 상단을 추정해 그 위에 확실히 띄운다 (v0.8.15).
+        // v0.8.14의 가드가 과대 영역을 기각해 폴백(입력 바와 겹치는
+        // 자리)으로 떨어진 것이 Muse 앱 결함의 구조였다.
+        for ((source, b) in candidates) {
+            if (AnchorMath.classify(b.width(), b.height(), screenHeight) !=
+                AnchorMath.BoundsKind.OVERSIZED
+            ) {
+                continue
+            }
+            val d = AnchorMath.anchorDecision(
+                b.top, b.bottom, b.width(), b.height(),
+                viewHeight, screenHeight, metrics.density, keyboardTop,
+                // 실측 상단 우선 (v0.8.17): 바가 실제 컨테이너로 잡힌
+                // 경우, 고정 높이 추정이 실측 필드 상단보다 아래로
+                // 내려가지 않게 필드 상단을 함께 넘긴다.
+                fieldTop = if (focusedAnchorIsBar) focusedFieldBounds?.top else null
+            ) ?: continue
+            applyAnchorPosition(edgeAnchoredX(viewWidth), d.y, viewWidth, viewHeight)
+            noteAnchorTarget()
+            recordAnchorDiagnostics(source, b, "oversized -> bottom estimate", d, null)
             Log.i(
                 TAG,
-                "앵커(창·키보드없음): window=$win -> x=${params.x} y=${params.y} " +
-                    "overlay=${viewWidth}x$viewHeight"
+                "앵커 추정($source): bounds=$b barTop=${d.estimatedBarTop} " +
+                    "-> x=${layoutParams?.x} y=${layoutParams?.y}"
             )
+            return true
         }
-        preKeyboardY = null
-        return true
+        // 앵커를 걸 수 없다 — 사유를 메모해 두고, 이어지는 폴백의
+        // 진단 문구에 붙인다.
+        lastAnchorAttemptNote = if (candidates.isEmpty()) {
+            "no bounds"
+        } else {
+            candidates.joinToString(", ") { (source, b) ->
+                "$source=${describeBoundsKind(b, screenHeight)} $b"
+            }
+        }
+        return false
     }
+
+    /** bounds 분류를 진단 문구용 짧은 표기로 바꾼다 (v0.8.15). */
+    private fun describeBoundsKind(b: Rect, screenHeight: Int): String =
+        when (AnchorMath.classify(b.width(), b.height(), screenHeight)) {
+            AnchorMath.BoundsKind.EMPTY -> "empty"
+            AnchorMath.BoundsKind.NORMAL -> "normal"
+            AnchorMath.BoundsKind.OVERSIZED ->
+                "oversized(h=${b.height()}>${screenHeight / 2})"
+        }
+
+    /**
+     * 분리 대기 자리 (v0.8.13, 바 회피로 v0.8.15에서 재작성). **필드에
+     * 포커스가 있는데** 앵커 bounds를 얻지 못했을 때만 쓰는 폴백이다 —
+     * 포커스 자체가 없는 경우는 이 자리에 띄우지 않고 숨긴다
+     * ([hideIcon]). 가로는 엣지 기준([edgeAnchoredX])으로 포커스
+     * 앵커와 같다. 세로는 기준 하단(키보드 상단 → 포커스 창의 하단 →
+     * 화면 하단)에서 입력 바 추정 띠를 건너뛴 자리다
+     * ([AnchorMath.fallbackY]) — v0.8.14까지의 폴백은 키보드 상단·
+     * 화면 최하단에 바짝 붙어, 채팅 앱에서는 그 자리가 곧 입력 바
+     * (전송·마이크 버튼) 위였다. 폴백에서조차 앱 버튼을 덮지 않는
+     * 것이 v0.8.15의 교정이다. 이 자리도 절대 좌표 저장이 아니라
+     * 매번 상대 계산으로 정한다.
+     */
+    private fun anchorIconDetached() {
+        val params = layoutParams ?: return
+        val (viewWidth, viewHeight) = measureOverlaySize()
+        diagViewWidth = viewWidth
+        diagViewHeight = viewHeight
+        diagButtonHeight = if (::buttonContainer.isInitialized) {
+            buttonContainer.height.takeIf { it > 0 }
+                ?: buttonContainer.measuredHeight
+        } else {
+            0
+        }
+        diagButtonInset = laidOutButtonBottomInset() ?: viewHeight
+        val metrics = resources.displayMetrics
+        val keyboardTop = currentKeyboardTop()
+        val windowBottom = focusedWindowBounds?.bottom
+        val pureY = AnchorMath.fallbackY(
+            keyboardTop, windowBottom, screenHeightPx(), viewHeight, metrics.density
+        )
+        applyAnchorPosition(edgeAnchoredX(viewWidth), pureY, viewWidth, viewHeight)
+        noteAnchorTarget()
+        val ref = when {
+            keyboardTop != null -> "keyboardTop=$keyboardTop"
+            windowBottom != null -> "windowBottom=$windowBottom"
+            else -> "screenBottom"
+        }
+        recordAnchorDiagnostics(
+            "fallback", null, "anchor unavailable ($lastAnchorAttemptNote)", null, ref
+        )
+        Log.i(TAG, "앵커(분리 대기): ref=$ref -> x=${params.x} y=${params.y}")
+    }
+
+    /**
+     * 마지막 앵커 판정을 설정 저장소에 남긴다 (v0.8.15 진단 계측).
+     * 설정 화면의 '앵커 진단' 항목이 이 문구를 그대로 표시한다 —
+     * 실기기에서 위치가 어긋났을 때, 재원씨가 설정 화면 스크린샷 한
+     * 장만 보내면 얻은 bounds(소스 노드·클래스명), 가드 채택/기각과
+     * 사유, 최종 배치 모드, 최종 좌표를 한 번에 읽을 수 있게 하는
+     * 것이 목적이다. 숨김(포커스 없음·우리 앱/런처 억제)은 배치
+     * 판정이 아니므로 기록하지 않는다 — 설정 화면을 여는 순간 방금
+     * 전의 판정이 억제 기록으로 덮이면 계측이 무의미해지기 때문이다.
+     * 같은 문구는 다시 쓰지 않아, 재평가가 잦아도 저장소 쓰기는
+     * 판정이 바뀔 때만 일어난다. 평소 표시 동작에는 영향이 없다.
+     */
+    private fun recordAnchorDiagnostics(
+        source: String,
+        bounds: Rect?,
+        verdict: String,
+        decision: AnchorMath.Decision?,
+        fallbackRef: String?
+    ) {
+        diagSource = source
+        diagBounds = bounds?.let { Rect(it) }
+        diagVerdict = verdict
+        diagDecision = decision
+        diagFallbackRef = fallbackRef
+        // 새 판정이 기록되면 이전 판정의 실측 줄은 무효 — 보정 패스가
+        // 이번 판정의 값으로 다시 채운다.
+        diagPostLayout = null
+        renderAnchorDiagnostics()
+    }
+
+    /**
+     * 앵커 진단 문구를 현재 요소들로 조립해 저장소에 쓴다 (v0.8.15,
+     * v0.8.16에서 실측 줄 보강). 'view:' 줄은 측정된 창 크기와 창 안
+     * 버튼 하단 인셋·버튼 높이를, 'post:' 줄은 적용 뒤
+     * getLocationOnScreen으로 읽은 실제 창·버튼 위치와 보정량을
+     * 보여준다 — params.y(적용한 값)와 실제 렌더링 위치의 차이가
+     * 있으면 그 차이 자체가 숫자로 드러나는 것이 v0.8.16 계측의
+     * 목적이다.
+     */
+    private fun renderAnchorDiagnostics() {
+        if (!::settingsStore.isInitialized) return
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val sb = StringBuilder()
+        sb.append(time)
+        focusedFieldPackage?.let { sb.append(" · ").append(it) }
+        sb.append("\nfield: ").append(focusedFieldClassName ?: "-")
+        focusedFieldBounds?.let { sb.append(' ').append(it.toShortString()) }
+        sb.append("\nbar: ").append(focusedAnchorClassName ?: "-")
+        focusedAnchorBounds?.let { sb.append(' ').append(it.toShortString()) }
+        sb.append("\nsource: ").append(diagSource)
+        diagBounds?.let { sb.append(' ').append(it.toShortString()) }
+        sb.append("\nverdict: ").append(diagVerdict)
+        sb.append("\nmode: ")
+        when {
+            diagDecision != null -> sb.append(
+                when (diagDecision!!.mode) {
+                    AnchorMath.Mode.ABOVE -> "above"
+                    AnchorMath.Mode.BELOW -> "below"
+                    AnchorMath.Mode.ABOVE_ESTIMATE ->
+                        "above-estimate(barTop=${diagDecision!!.estimatedBarTop})"
+                }
+            )
+            diagFallbackRef != null ->
+                sb.append("fallback(ref=").append(diagFallbackRef).append(')')
+            else -> sb.append('-')
+        }
+        layoutParams?.let { sb.append(" · x=").append(it.x).append(" y=").append(it.y) }
+        if (diagViewHeight > 0) {
+            sb.append("\nview: ").append(diagViewWidth).append('x').append(diagViewHeight)
+                .append(" btnInset=").append(diagButtonInset)
+                .append(" btnH=").append(diagButtonHeight)
+            anchorTargetButtonBottom?.let { sb.append(" targetBtnBottom=").append(it) }
+        }
+        diagPostLayout?.let { sb.append("\npost: ").append(it) }
+        val text = sb.toString()
+        if (settingsStore.anchorDiagnostics != text) {
+            settingsStore.anchorDiagnostics = text
+        }
+    }
+
+    /**
+     * 창 안 버튼 아래쪽 끝의 인셋(창 상단 기준 거리)을 레이아웃된
+     * 뷰에서 읽는다 (v0.8.16). 버튼 컨테이너의 top+height — 라벨이
+     * 붙으면 그만큼 커진다. 아직 레이아웃 전이라 읽을 수 없으면
+     * null이고, 호출부는 창 측정 높이로 대신한다(이 레이아웃에서는
+     * 버튼이 마지막 자식이라 둘은 같다).
+     */
+    private fun laidOutButtonBottomInset(): Int? {
+        if (!::buttonContainer.isInitialized) return null
+        val top = buttonContainer.top
+        val height = buttonContainer.height
+        return if (height > 0 && top >= 0) top + height else null
+    }
+
+    /**
+     * 방금 적용한 앵커의 버튼 하단 목표를 확정한다 (v0.8.16).
+     * 목표는 clamp까지 반영된 최종 params.y + 버튼 인셋 — 우리가
+     * 창 시스템에 실제로 요구한 버튼 아래쪽 끝이다. 보정 카운터도
+     * 여기서 새로 시작한다. 단 보정 재진입 차단은 카운터가 아니라
+     * 상태 서명([lastCorrectedSignature])이 맡는다 — 재앵커가
+     * 카운터를 리셋해도 같은 상태에서는 재보정이 걸리지 않는다
+     * (v0.8.17).
+     */
+    private fun noteAnchorTarget() {
+        val params = layoutParams ?: return
+        anchorTargetButtonBottom =
+            AnchorMath.buttonBottomForWindowY(params.y, currentButtonBottomInset())
+        anchorCorrectionCount = 0
+    }
+
+    /** 버튼 하단 인셋의 현재 최선 추정 — 실측 레이아웃 → 진단 측정 → 창 높이 순 (v0.8.17에서 공용화). */
+    private fun currentButtonBottomInset(): Int =
+        laidOutButtonBottomInset()
+            ?: diagButtonInset.takeIf { it > 0 }
+            ?: measureOverlaySize().second
+
+    /**
+     * 보정 상태 서명 (v0.8.17). 필드 키·키보드 상단·앵커 목표(버튼
+     * 하단)가 모두 같으면 같은 상태로 본다. 목표가 없으면 null —
+     * 그 경우 재진입 차단은 걸지 않는다.
+     */
+    private fun correctionSignature(targetBottom: Int?): String? {
+        val target = targetBottom ?: return null
+        return "${focusLink.focusedFieldKey}|${currentKeyboardTop()}|$target"
+    }
+
+    /**
+     * 포커스 창이 화면 전체를 채우지 않는 예외 모드인지 (v0.8.17).
+     * 분할화면·팝업(자유형) 창에서는 창 원점과 화면 좌표계의 관계가
+     * 전체화면과 달라질 수 있어, 실측 보정 안전망이 도는 조건으로
+     * 쓴다. 포커스 창 bounds를 아직 모르면 예외로 보지 않는다 —
+     * 안전망은 확인된 예외에서만 동작한다.
+     */
+    private fun isExceptionalWindowMode(): Boolean {
+        val wb = focusedWindowBounds ?: return false
+        val screen = currentScreenBounds()
+        return wb.width() < screen.width() || wb.height() < screen.height()
+    }
+
+    /**
+     * 적용 후 실측 보정 (v0.8.16 도입, v0.8.17에서 안전망으로 축소).
+     * 레이아웃이 끝난 뒤 버튼의 실제 아래쪽 끝을
+     * getLocationOnScreen으로 읽어 목표와 비교하고 진단에 남긴다.
+     * 실제 보정(params.y 수정)은 v0.8.17부터 분할화면·팝업 같은
+     * 예외 모드([isExceptionalWindowMode])에서 오차가 허용 범위
+     * ([ANCHOR_CORRECTION_TOLERANCE_PX])를 넘을 때만 최대
+     * [MAX_ANCHOR_CORRECTIONS]회 적용한다.
+     *
+     * 배경: v0.8.15 실측 세 건(뮤즈·카톡·메시지)에서 앵커 판정은
+     * 전부 accepted·above로 정상이었고 계산된 y도 의도대로였지만,
+     * 실제 링 중심이 bar.top에 걸렸다 — 적용한 y와 실제 버튼 위치
+     * 사이의 오차가 앱마다 달라(고정 상수 보정 불가) 코드 안에서는
+     * 원인을 확정할 수 없었다. v0.8.16은 그 오차를 렌더링 결과를
+     * 되읽는 폐루프로 닫았지만, 설화씨 소스 검토(v0.8.12 기준)로
+     * 오차의 구조적 원인 — getBoundsInScreen 좌표계와 창 LayoutParams
+     * 원점의 불일치 — 이 확정돼 v0.8.17에서 원점을 정렬했다.
+     * 좌표계가 맞은 뒤의 상시 보정은 깜빡임·진동의 위험만 남으므로,
+     * 보정은 예외 모드의 안전망으로 좁히고 실측 기록('post:' 줄)은
+     * 그대로 남겨 다음 검증에서 숫자로 확인할 수 있게 한다.
+     * 여기에 상태 서명 가드까지 겹친다: 보정을 한 번 적용한
+     * 상태(필드·키보드·앵커 목표)에서는 재보정을 차단하고
+     * ([lastCorrectedSignature]), 재앵커도 보정 위치를 유지하며
+     * ([applyAnchorPosition]), 같은 좌표의 레이아웃 재적용은
+     * 건너뛴다 ([refreshOverlayLayout]) — v0.8.16 실기기에서
+     * 키보드가 열린 채 버튼이 계속 미끄러지듯 흔들린 지속 진동이
+     * 이 세 겹으로 끊긴다.
+     */
+    private fun scheduleAnchorCorrection() {
+        val target = anchorTargetButtonBottom ?: return
+        if (!overlayAttached || !::floatingView.isInitialized) return
+        floatingView.post {
+            if (anchorTargetButtonBottom != target) return@post
+            if (draggingNow || floatingView.visibility != View.VISIBLE) return@post
+            val params = layoutParams ?: return@post
+            val winLoc = IntArray(2)
+            floatingView.getLocationOnScreen(winLoc)
+            val btnLoc = IntArray(2)
+            buttonContainer.getLocationOnScreen(btnLoc)
+            val btnHeight = buttonContainer.height.takeIf { it > 0 }
+                ?: buttonContainer.measuredHeight
+            if (btnHeight <= 0) return@post
+            val actualBottom = btnLoc[1] + btnHeight
+            val delta = AnchorMath.correctionDelta(target, actualBottom)
+            val btnOffsetInWindow = btnLoc[1] - winLoc[1]
+            diagPostLayout =
+                "win=(${winLoc[0]},${winLoc[1]}) btn=(${btnLoc[0]},${btnLoc[1]})" +
+                    " btnBottom=$actualBottom btnOffsetY=$btnOffsetInWindow" +
+                    " delta=$delta tries=$anchorCorrectionCount"
+            renderAnchorDiagnostics()
+            Log.i(
+                TAG,
+                "앵커 실측: winY=${winLoc[1]} btnBottom=$actualBottom " +
+                    "target=$target delta=$delta"
+            )
+            val signature = correctionSignature(target)
+            if (Math.abs(delta) > ANCHOR_CORRECTION_TOLERANCE_PX &&
+                anchorCorrectionCount < MAX_ANCHOR_CORRECTIONS &&
+                isExceptionalWindowMode() &&
+                signature != lastCorrectedSignature
+            ) {
+                anchorCorrectionCount++
+                val (_, vh) = measureOverlaySize()
+                params.y = clampButtonY(params.y + delta, vh)
+                // 이 상태에서는 다시 보정하지 않는다 — 재앵커가
+                // 카운터를 리셋해도 서명이 남아 왕복을 막는다.
+                lastCorrectedSignature = signature
+                lastCorrectedY = params.y
+                refreshOverlayLayout()
+                // 보정한 자리를 다시 실측해 진단에 최종값을 남긴다.
+                // 재측정 패스는 서명 가드에 걸려 위치를 다시 쓰지
+                // 않는다.
+                scheduleAnchorCorrection()
+            } else if (Math.abs(delta) > ANCHOR_CORRECTION_TOLERANCE_PX &&
+                signature != null && signature == lastCorrectedSignature
+            ) {
+                Log.i(TAG, "앵커 실측 보정 재진입 차단 (같은 상태): delta=$delta")
+            }
+        }
+    }
+
+    /**
+     * 현재 맥락에 맞는 자리로 아이콘을 다시 맞춘다 (v0.8.13, 숨김
+     * 판정은 v0.8.14). 포커스 상태면 입력 박스 앵커, 포커스가 없으면
+     * 숨김. 설정의 아이콘 좌우 변경·드래그 종료처럼 위치만 다시
+     * 정하면 되는 지점에서 쓴다.
+     */
+    private fun reanchorIcon() {
+        if (!overlayAttached || !::floatingView.isInitialized) return
+        if (focusLink.state == FocusLinkStateMachine.State.NO_FOCUS) {
+            hideIcon()
+        } else {
+            showFocusIcon()
+        }
+    }
+
+    /** [computeBarBounds]의 결과 — 영역과 함께, 어떤 노드의 영역인지(앵커 진단용)를 돌려준다 (v0.8.15). */
+    private data class BarBoundsResult(
+        val bounds: Rect,
+        val nodeClassName: String?,
+        val isBarContainer: Boolean
+    )
 
     /**
      * 입력 바 영역을 구한다 (v0.2.34). 필드의 부모를 최대 4단계까지
      * 올라가며, 필드 오른쪽 끝보다 40dp 이상 더 오른쪽으로 뻗어
      * (마이크 아이콘 같은 바 오른쪽 요소를 포함) 높이가 필드의 2배를
      * 넘지 않는 가장 안쪽 컨테이너를 바 영역으로 삼는다. 없으면 필드
-     * 영역 자체를 돌려준다 (호출부가 gap으로 구분한다).
+     * 영역 자체를 돌려준다. v0.8.15부터는 선택된 노드의 클래스명과
+     * 실제 바 컨테이너를 찾았는지도 함께 돌려줘, 앵커 진단이 소스를
+     * 구분할 수 있게 한다.
      */
     private fun computeBarBounds(
         field: AccessibilityNodeInfo,
         fieldBounds: Rect
-    ): Rect {
+    ): BarBoundsResult {
         val density = resources.displayMetrics.density
         val minRightExtend = (40 * density).toInt()
         var result: Rect? = null
+        var resultClassName: String? = null
         var node: AccessibilityNodeInfo? = field.parent
         var depth = 0
         while (node != null && depth < 4) {
@@ -761,6 +1249,7 @@ class DictationAccessibilityService : AccessibilityService() {
                 b.bottom >= fieldBounds.bottom
             ) {
                 result = b
+                resultClassName = node.className?.toString()
             }
             val next = node.parent
             node.recycle()
@@ -772,49 +1261,31 @@ class DictationAccessibilityService : AccessibilityService() {
             node.recycle()
             node = next
         }
-        return result ?: Rect(fieldBounds)
-    }
-
-    /** 아이콘을 숨긴다 (오버레이 자체는 붙인 채로 둔다). */
-    private fun hideFocusIcon() {
-        if (!overlayAttached) return
-        hiddenByKeyboard = false
-        floatingView.visibility = View.GONE
+        return if (result != null) {
+            BarBoundsResult(result, resultClassName, true)
+        } else {
+            BarBoundsResult(Rect(fieldBounds), field.className?.toString(), false)
+        }
     }
 
     /**
-     * 키보드 개폐에 따른 아이콘 표시 게이트 (v0.8, 0.8 베타 필수 항목
-     * "키보드 내림 시 아이콘 숨김").
-     *
-     * 입력 필드에 포커스가 남아 있어도 키보드가 내려가면 아이콘을
-     * 숨긴다 — 받아쓸 일이 없는 화면에 아이콘이 남아 있는 혼란을 없앤다.
-     * 단, 녹음·전사 같은 세션이 진행 중이면 건드리지 않는다: 상태 전이는
-     * 플로팅 안에서 완결돼야 하고, 세션 종료 뒤의 판정은 상태 기계가
-     * 맡는다. 키보드가 다시 올라오면 이 게이트로 숨겼던 경우에만
-     * 아이콘을 되돌린다.
+     * 포커스가 입력 필드를 떠났을 때의 표시 (v0.8.14 — v0.8.13의 분리
+     * 대기 표시를 되돌린 교정). 포커스된 편집 필드가 없으면 아이콘을
+     * 숨긴다. 상태 기계의 HideIcon은 NO_FOCUS 전이에서만 나오므로
+     * 이 경로는 "필드 포커스 자체가 없는 경우" 전용이다 — 필드는
+     * 있는데 bounds만 얻지 못한 경우는 [showFocusIcon]의 분리 대기
+     * 폴백이 맡는다. 키보드가 내려간 것만으로는 이 경로에 오지
+     * 않는다: 포커스가 필드에 남아 있으면 상태가 WAITING·PREPARING
+     * 으로 유지돼 아이콘이 앵커 자리에 그대로 남는다.
      */
-    private fun updateKeyboardVisibilityGate() {
-        if (!overlayAttached || !::floatingView.isInitialized) return
-        val visible = currentKeyboardTop() != null
-        val previous = lastKeyboardVisible
-        lastKeyboardVisible = visible
-        if (previous == null || previous == visible) return
-        if (!visible) {
-            val sessionActive = recording || routingPending || startCuePending ||
-                transcribeBusy ||
-                focusLink.state == FocusLinkStateMachine.State.ACTIVE
-            if (!sessionActive && floatingView.visibility == View.VISIBLE) {
-                hiddenByKeyboard = true
-                floatingView.visibility = View.GONE
-                Log.i(TAG, "키보드가 내려가 아이콘을 숨김 (v0.8)")
-            }
-        } else if (hiddenByKeyboard) {
-            hiddenByKeyboard = false
-            if (focusLink.state != FocusLinkStateMachine.State.NO_FOCUS) {
-                Log.i(TAG, "키보드가 올라와 아이콘을 되돌림 (v0.8)")
-                showFocusIcon()
-            }
-        }
+    private fun hideIcon() {
+        if (!overlayAttached) return
+        // 숨은 아이콘에는 실측 보정을 걸지 않는다 (v0.8.16).
+        anchorTargetButtonBottom = null
+        // 보정 서명도 비운다 — 다시 뜰 때는 새 상태로 시작한다 (v0.8.17).
+        lastCorrectedSignature = null
+        lastCorrectedY = null
+        floatingView.visibility = View.GONE
     }
 
     /**
@@ -828,6 +1299,13 @@ class DictationAccessibilityService : AccessibilityService() {
         focusedFieldBounds = null
         focusedAnchorBounds = null
         focusedWindowBounds = null
+        focusedFieldClassName = null
+        focusedAnchorClassName = null
+        focusedAnchorIsBar = false
+        focusedFieldPackage = null
+        // 보정 서명도 비운다 — 다음 포커스는 새 상태다 (v0.8.17).
+        lastCorrectedSignature = null
+        lastCorrectedY = null
         applyFocusActions(focusLink.onFocusChanged(null))
     }
 
@@ -846,9 +1324,13 @@ class DictationAccessibilityService : AccessibilityService() {
                 // 않는다 (v0.2.31). 런처의 검색창(파인더 등)이 편집
                 // 가능 노드로 잡히거나 이전 앱의 포커스 상태가 남아
                 // 홈 화면에 아이콘이 잔류하던 문제의 차단 지점.
+                // v0.8.14에서도 이 억제는 그대로 유지된다
+                // ([iconSuppressed]).
+                iconSuppressed = true
                 notifyFocusLost()
                 return
             }
+            iconSuppressed = false
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             val editable = focused?.takeIf { it.isEditable }
             if (editable == null) {
@@ -862,22 +1344,29 @@ class DictationAccessibilityService : AccessibilityService() {
                 val bounds = Rect()
                 editable.getBoundsInScreen(bounds)
                 focusedFieldBounds = bounds
+                // 앵커 진단용 노드 정보 (v0.8.15) — 위치 판정에는 쓰지
+                // 않고 기록만 한다.
+                focusedFieldClassName = editable.className?.toString()
+                focusedFieldPackage = editable.packageName?.toString() ?: rootPackage
                 // 앵커 기준은 마이크 아이콘까지 포함하는 입력 바 영역
                 // (v0.2.34). 캡처 실측: 텍스트 칸이나 안쪽 컨테이너를
                 // 기준으로 잡으면 버튼이 바를 반쯤 덮어 마이크 아이콘을
-                // 가린다 — 위스퍼 플로우 버튼은 바 위쪽 경계보다 약
-                // 10dp 위, 오른쪽 끝은 바 오른쪽 끝에 붙어 있다.
-                val bar = computeBarBounds(editable, bounds)
-                focusedAnchorBounds = bar
-                focusedAnchorGapDp = if (bar == bounds) {
-                    FIELD_ANCHOR_GAP_DP
-                } else {
-                    BAR_ANCHOR_GAP_DP
-                }
+                // 가린다. v0.8.13 앵커는 이 바 영역의 상단을 세로
+                // 기준으로 쓰고, 가로는 화면 엣지 기준으로 따로 정한다.
+                val barResult = computeBarBounds(editable, bounds)
+                focusedAnchorBounds = barResult.bounds
+                focusedAnchorClassName = barResult.nodeClassName
+                focusedAnchorIsBar = barResult.isBarContainer
                 val key = fieldKeyOf(editable, root)
                 // 같은 필드가 움직인 경우(키보드 개폐·스크롤·창 크기
                 // 변화)의 추종 판정용으로, 통보 전의 키를 기억해 둔다.
                 val previousKey = focusLink.focusedFieldKey
+                if (key != previousKey) {
+                    // 필드가 바뀌면 이전 필드의 보정 서명은 무효 —
+                    // 새 필드에서는 보정이 다시 허용된다 (v0.8.17).
+                    lastCorrectedSignature = null
+                    lastCorrectedY = null
+                }
                 applyFocusActions(focusLink.onFocusChanged(key))
                 if (key == previousKey &&
                     focusLink.state != FocusLinkStateMachine.State.NO_FOCUS &&
@@ -885,11 +1374,16 @@ class DictationAccessibilityService : AccessibilityService() {
                 ) {
                     // 같은 필드에 머무는 동안의 재평가 — 상태 기계는 같은
                     // 키 재통보에 액션을 내지 않으므로, 앵커만 새 bounds로
-                    // 다시 맞춘다 (v0.2.27 필드 추종).
+                    // 다시 맞춘다 (v0.2.27 필드 추종). 앵커를 걸 수
+                    // 없으면(빈 영역·bounds 없음) 분리 대기 폴백으로
+                    // 물러난다. 과대 bounds는 v0.8.15부터 anchorIconSmart
+                    // 안의 추정 경로가 처리하므로 여기서 따로 다루지
+                    // 않는다.
                     if (!anchorIconSmart()) {
-                        anchorIconToField(focusedAnchorBounds ?: bounds)
+                        anchorIconDetached()
                     }
                     refreshOverlayLayout()
+                    scheduleAnchorCorrection()
                 }
             }
             focused?.recycle()
@@ -972,36 +1466,64 @@ class DictationAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * 지금 창의 실제 화면 경계 (v0.8.17, 설화씨 소스 검토 반영).
+     * API 30+에서는 [WindowManager.getCurrentWindowMetrics]의 bounds를
+     * 쓴다 — getBoundsInScreen과 같은 전체 화면 좌표계(상태바·컷아웃
+     * 포함)라, 종전 displayMetrics(앱 창 기준이라 폴더블 접힘/펼침과
+     * targetSdk 35의 엣지 투 엣지에서 실제 배치 영역과 어긋날 수
+     * 있다)보다 앵커 좌표의 기준으로 정확하다. metrics를 얻을 수
+     * 없으면 displayMetrics로 폴백한다.
+     */
+    private fun currentScreenBounds(): Rect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                windowManager?.currentWindowMetrics?.bounds?.let { return Rect(it) }
+            } catch (e: Exception) {
+                Log.w(TAG, "현재 창 metrics 조회 실패 — displayMetrics로 폴백", e)
+            }
+        }
+        val metrics = resources.displayMetrics
+        return Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private fun screenWidthPx(): Int = currentScreenBounds().width()
+
+    private fun screenHeightPx(): Int = currentScreenBounds().height()
+
     private fun clampButtonX(x: Int, viewWidth: Int): Int {
-        val maxX = (resources.displayMetrics.widthPixels - viewWidth).coerceAtLeast(0)
+        val maxX = (screenWidthPx() - viewWidth).coerceAtLeast(0)
         return x.coerceIn(0, maxX)
     }
 
     private fun clampButtonY(y: Int, viewHeight: Int): Int {
-        val maxY = (resources.displayMetrics.heightPixels - viewHeight).coerceAtLeast(0)
+        val maxY = (screenHeightPx() - viewHeight).coerceAtLeast(0)
         return y.coerceIn(0, maxY)
     }
 
     /**
-     * 앵커가 정해지기 전의 임시 기본 위치(오른쪽 하단 모서리). 오버레이를
-     * 붙인 직후와 필드 bounds를 얻지 못한 폴백에서만 쓰이며, 아이콘이
-     * 실제로 보일 때는 항상 필드 앵커(anchorIconToField)가 위치를 정한다
-     * (v0.2.27 — 사용자 저장 위치 복원은 드래그 제거와 함께 폐지).
+     * 앵커가 정해지기 전의 임시 기본 위치(설정된 쪽 엣지의 하단).
+     * 오버레이를 붙인 직후에만 쓰이며, 이후 위치는 입력 박스 앵커나
+     * 분리 대기 앵커가 상대 계산으로 정한다 (v0.8.13 — 절대 좌표
+     * 저장·복원은 없다).
      */
     private fun placeButtonInitially() {
         val params = layoutParams ?: return
+        // 임시 위치에는 실측 보정을 걸지 않는다 — 이후 앵커가 목표를
+        // 새로 정한다 (v0.8.16).
+        anchorTargetButtonBottom = null
         val metrics = resources.displayMetrics
-        val pureX = clampButtonX(
-            metrics.widthPixels - floatingView.width - (8 * metrics.density).toInt(),
-            floatingView.width
-        )
+        val pureX = edgeAnchoredX(floatingView.width)
         val pureY = clampButtonY(
-            metrics.heightPixels - floatingView.height -
+            screenHeightPx() - floatingView.height -
                 (DEFAULT_BOTTOM_MARGIN_DP * metrics.density).toInt(),
             floatingView.height
         )
         applyAnchorPosition(pureX, pureY, floatingView.width, floatingView.height)
         windowManager?.updateViewLayout(floatingView, params)
+        // 직접 적용한 좌표도 레이아웃 키에 반영해 둔다 (v0.8.17).
+        val (mw, mh) = measureOverlaySize()
+        lastAppliedLayoutKey = listOf(params.x, params.y, mw, mh)
     }
 
     /** 현재 화면에 떠 있는 입력기(키보드) 창의 위쪽 경계. 없으면 null. */
@@ -1024,47 +1546,12 @@ class DictationAccessibilityService : AccessibilityService() {
         return top
     }
 
-    /**
-     * 키보드가 올라와 버튼과 겹치면 버튼을 키보드 바로 위로 올리고,
-     * 키보드가 내려가면 원래(사용자) 위치로 되돌린다 (2026-11-16 재원씨 요청).
-     * 회피 이동은 저장된 위치를 건드리지 않는다 — 복귀는 preKeyboardY로만 한다.
-     */
-    private fun updateKeyboardAvoidance() {
-        if (!overlayAttached) return
-        // 포커스 연동으로 아이콘이 숨겨진 동안에는 위치를 건드리지 않는다 (v0.2.26).
-        if (::floatingView.isInitialized && floatingView.visibility != View.VISIBLE) return
-        // 필드 앵커가 활성인 동안에는 위치를 앵커가 소유한다 (v0.2.27) —
-        // 회피 이동이 끼어들면 필드 추종과 서로 밀어내며 흔들린다.
-        if (focusedFieldBounds != null &&
-            focusLink.state != FocusLinkStateMachine.State.NO_FOCUS
-        ) return
-        val params = layoutParams ?: return
-        val viewHeight = floatingView.height
-        if (viewHeight <= 0) return
-        val margin = (8 * resources.displayMetrics.density).toInt()
-        // 삼성 키보드는 툴바 줄이 입력기 창 경계보다 위에 따로 그려져, 경계만
-        // 맞추면 버튼이 툴바 아이콘을 살짝 가린다 (2026-11-16 실측). 툴바
-        // 높이만큼 여유를 더 둔다.
-        val clearance = margin + (KEYBOARD_TOOLBAR_DP * resources.displayMetrics.density).toInt()
-        val keyboardTop = currentKeyboardTop()
-        if (keyboardTop != null) {
-            if (params.y + viewHeight > keyboardTop - clearance) {
-                if (preKeyboardY == null) preKeyboardY = params.y
-                val targetY = (keyboardTop - clearance - viewHeight).coerceAtLeast(0)
-                if (params.y != targetY) {
-                    params.y = targetY
-                    windowManager?.updateViewLayout(floatingView, params)
-                }
-            }
-        } else if (preKeyboardY != null) {
-            val restoreY = clampButtonY(preKeyboardY!!, viewHeight)
-            preKeyboardY = null
-            if (params.y != restoreY) {
-                params.y = restoreY
-                windowManager?.updateViewLayout(floatingView, params)
-            }
-        }
-    }
+    // 키보드 회피 이동(updateKeyboardAvoidance, 2026-11-16~v0.8.12)은
+    // v0.8.13에서 제거했다 — 입력 박스 기준 상대 앵커가 포커스 상태와
+    // 분리 대기 상태 모두에서 위치를 소유하고, 키보드 개폐는 창 이벤트의
+    // 포커스 재평가(refreshFocusedField)가 앵커 재계산으로 흡수한다.
+    // 옛 회피 이동의 preKeyboardY 복원은 낡은 절대 Y로 되돌리는 동작이라
+    // 상대 배치 사양과도 맞지 않았다.
 
     /** 녹음을 전사 없이 버린다 (취소 경로 공용). */
     private fun cancelDictation() {
@@ -1190,16 +1677,27 @@ class DictationAccessibilityService : AccessibilityService() {
         return floatingView.measuredWidth to floatingView.measuredHeight
     }
 
-    /** 라벨 표시/숨김으로 오버레이 크기가 바뀌면 WRAP_CONTENT 창 크기를 다시 맞춘다. */
+    /**
+     * 라벨 표시/숨김으로 오버레이 크기가 바뀌면 WRAP_CONTENT 창 크기를
+     * 다시 맞춘다. 단, 좌표·측정 크기가 마지막 적용과 전부 같으면
+     * updateViewLayout 자체를 건너뛴다 (v0.8.17 진동 차단) — 같은
+     * 값의 재적용은 화면을 바꾸지 않으면서 창 변경 이벤트를 다시
+     * 일으켜, 재평가 → 재적용의 순환 고리를 만들기 때문이다. 보정
+     * 적용 뒤 동일 상태에서 어떤 이벤트가 와도 위치가 다시 쓰이지
+     * 않는 것은 이 가드가 보장한다.
+     */
     private fun refreshOverlayLayout() {
         val params = layoutParams ?: return
+        if (!::floatingView.isInitialized) return
+        val (mw, mh) = measureOverlaySize()
+        val key = listOf(params.x, params.y, mw, mh)
+        if (key == lastAppliedLayoutKey) return
         try {
             windowManager?.updateViewLayout(floatingView, params)
+            lastAppliedLayoutKey = key
         } catch (e: Exception) {
             Log.w(TAG, "오버레이 레이아웃 갱신 실패", e)
         }
-        // 라벨 표시로 오버레이 높이가 바뀌면 키보드 회피 위치도 새 높이로 다시 맞춘다.
-        idleHandler.post { updateKeyboardAvoidance() }
     }
 
     private fun startDictation() {
@@ -4061,13 +4559,21 @@ class DictationAccessibilityService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                // 창 구성이 바뀌면(키보드 표시/숨김 포함) 버튼의 키보드 회피
-                // 위치를 다시 맞추고, 포커스 필드도 다시 읽는다 (v0.2.26).
-                idleHandler.post {
-                    updateKeyboardAvoidance()
-                    refreshFocusedField()
-                    updateKeyboardVisibilityGate()
-                }
+                // 창 구성이 바뀌면(키보드 표시/숨김 포함) 포커스 필드를
+                // 다시 읽는다 (v0.2.26). v0.8.13부터는 이 재평가가 아이콘
+                // 위치 재계산까지 맡는다 — 키보드 개폐는 입력 박스(바)
+                // 위치 변화로, 포커스가 없으면 분리 대기 앵커의 키보드
+                // 상단 기준으로 흡수된다. 종전의 키보드 회피 이동과
+                // 키보드 내림 시 숨김 게이트는 상대 앵커 사양으로 대체돼
+                // 제거했다. v0.8.17부터는 재평가를 즉시 실행하지 않고
+                // 짧게 디바운스한다 (설화씨 소스 검토 반영) — 키보드
+                // 개폐·창 전환 도중에는 bounds가 프레임마다 흔들려,
+                // 전환이 끝난 값으로 한 번만 다시 맞추는 쪽이 안정적
+                // 이다.
+                idleHandler.removeCallbacks(windowsChangedReevalRunnable)
+                idleHandler.postDelayed(
+                    windowsChangedReevalRunnable, WINDOWS_CHANGED_DEBOUNCE_MS
+                )
             }
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
                 // 새로 포커스된 노드가 편집 가능 필드가 아니면 포커스가
@@ -4247,26 +4753,47 @@ class DictationAccessibilityService : AccessibilityService() {
         private const val FOCUS_REEVAL_AFTER_CONTENT_MS = 100L
 
         /**
-         * 필드 앵커에서 버튼이 필드 위쪽 경계 위로 삐져나오는 양
-         * (v0.2.27). 버튼의 나머지는 필드 안쪽 오른쪽 위에 겹쳐 앉는다.
+         * 창 구성 변경(TYPE_WINDOWS_CHANGED 등) 뒤 포커스 재평가까지의
+         * 디바운스 (v0.8.17, 설화씨 소스 검토 반영). 키보드 개폐·창
+         * 전환 애니메이션이 끝나는 시간을 덮는 120~180ms 범위의
+         * 중간값 — 전환 도중의 흔들리는 bounds로 앵커를 맞추지 않는다.
          */
-        private const val FIELD_ANCHOR_GAP_DP = 24
-        private const val BAR_ANCHOR_GAP_DP = 10
-        // v0.2.38 앵커 상수 (로그 실측 기반): 가로는 창 오른쪽 끝에서
-        // 20dp 안쪽, 키보드가 있으면 그 위쪽 경계에서 바 높이(56dp)+
-        // 간격(10dp)만큼 위, 키보드가 없으면 창 아래쪽 끝에서 152dp 위
-        // (키보드 없는 상태의 바 위쪽 경계 + 간격, 전송 버튼 실측).
-        private const val ANCHOR_RIGHT_INSET_DP = 20
-        private const val KB_ANCHOR_LIFT_DP = 66
-        private const val WINDOW_DOWN_LIFT_DP = 152
-        private const val FIELD_ANCHOR_RIGHT_INSET_DP = 4
+        private const val WINDOWS_CHANGED_DEBOUNCE_MS = 150L
+
+        // v0.8.13 입력 박스 기준 상대 앵커 상수 (2026-12-23 재원씨 확정
+        // 사양): 버튼 아래쪽 끝은 입력 박스 상단에서 5~10px 위, 가로는
+        // 화면 엣지에서 일정 간격 안쪽. 종전 앵커 상수들(필드 gap·창
+        // 모서리 inset·키보드 lift 등)은 상대 배치로 대체돼 제거했다.
+        // 세로 간격(8px)은 v0.8.15부터 [AnchorMath.GAP_PX]가 소유한다.
+        private const val EDGE_MARGIN_DP = 8
+
+        /** 대기 아이콘의 투명도 (v0.8.13) — 대기 중에는 흐릿하게, 활성·녹음·전사 중에는 1.0. */
+        private const val WAITING_ICON_ALPHA = 0.45f
+        private const val ACTIVE_ICON_ALPHA = 1.0f
+
+        /**
+         * 대기 글리프 틴트 (v0.8.16). 대기 배경이 밝은 원반 + 어두운
+         * 바깥 테두리(이중 톤)로 바뀌어, 글리프도 어두운 색이어야
+         * 밝은·어두운 배경 양쪽에서 읽힌다. v0.8.15까지의 흰색 틴트는
+         * 흰 배경 앱(페이스북 등)에서 링과 함께 거의 보이지 않았다.
+         */
+        private const val WAITING_GLYPH_COLOR = 0xFF263238.toInt()
+
+        /** 실측 보정의 허용 오차 (px) — 이보다 클 때만 보정한다 (v0.8.16, 초과 판정은 v0.8.17). */
+        private const val ANCHOR_CORRECTION_TOLERANCE_PX = 2
+
+        /**
+         * 실측 보정의 최대 연속 적용 횟수 (v0.8.16에서 2회, v0.8.17에서
+         * 안전망 축소로 1회). v0.8.17부터 보정은 분할화면·팝업 등 예외
+         * 모드에서만 동작한다 ([isExceptionalWindowMode]).
+         */
+        private const val MAX_ANCHOR_CORRECTIONS = 1
 
         /** 자가 삽입 텍스트 변경을 타이핑 가드에서 제외하는 유예 (v0.2.26). */
         private const val SELF_INSERT_GUARD_MS = 2_000L
 
-        /** 저장된 위치가 없을 때 기본 위치의 아래쪽 여백 (dp) — 내비게이션·제스처 영역을 피한다. */
+        /** 임시 기본 위치(앵커가 정해지기 전)의 아래쪽 여백 (dp) — 내비게이션·제스처 영역을 피한다. 분리 대기 폴백은 v0.8.15부터 [AnchorMath.fallbackY]가 맡아 이 상수를 쓰지 않는다. */
         private const val DEFAULT_BOTTOM_MARGIN_DP = 24
-        private const val KEYBOARD_TOOLBAR_DP = 48
 
         /** 녹음 중 두 번째 터치를 이만큼 누르고 있으면 취소로 판정한다 (2026-11-15). */
         private const val LONG_PRESS_CANCEL_MS = 600L

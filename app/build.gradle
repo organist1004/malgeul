@@ -11,8 +11,8 @@ android {
         applicationId 'com.jaewon.malgeul'
         minSdk 26
         targetSdk 35
-        versionCode 74
-        versionName '0.8.12'
+        versionCode 79
+        versionName '0.8.17'
     }
 
     // 서명 키를 프로젝트 안에 고정한다 — 빌드 실행 계정(root/hatch)에 따라
@@ -44,6 +44,10 @@ android {
 }
 
 dependencies {
+    // androidx.core는 MainActivity가 ContextCompat·FileProvider로 실제로
+    // 쓰고 있는데 선언이 빠져 있었다 (v0.8.13에서 명시 — 선언이 없으면
+    // 컴파일 자체가 안 된다).
+    implementation 'androidx.core:core:1.9.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     testImplementation 'junit:junit:4.13.2'

@@ -68,6 +68,20 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_LAST_SOURCE, value).apply()
         }
 
+    /**
+     * 마지막 앵커 판정의 진단문 (v0.8.15). 접근성 서비스가 아이콘
+     * 위치를 정할 때마다 [DictationAccessibilityService]가 갱신하고,
+     * 설정 화면의 상태 카드가 그대로 표시한다 — 실기기에서 위치가
+     * 어긋났을 때 스크린샷 한 장으로 판정 근거(bounds·가드 판정·배치
+     * 모드·최종 좌표)를 확인하기 위한 계측이다. 평소 표시 동작에는
+     * 쓰이지 않는다. 기록이 없으면 빈 문자열.
+     */
+    var anchorDiagnostics: String
+        get() = prefs.getString(KEY_ANCHOR_DIAGNOSTICS, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_ANCHOR_DIAGNOSTICS, value).apply()
+        }
+
     /** 플로팅 버튼 오버레이 표시 여부. 끄면 접근성 서비스가 버튼을 화면에서 내린다. 제어 수단은 앱 설정 화면의 스위치다 (v0.2.0 도입, v0.2.23~v0.2.25에서는 퀵세팅 타일이 유일한 수단이었으나 v0.2.26에서 타일을 제거하고 스위치를 되살렸다). */
     var overlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
@@ -76,22 +90,16 @@ class SettingsStore(context: Context) {
         }
 
     /**
-     * 아이콘 위치의 사용자 보정 오프셋(px, v0.2.40). 자동 앵커가 정한
-     * 위치에 더해지는 값으로, 사용자가 아이콘을 끌어서 조정하면
-     * 저장된다. 앵커 자체는 계속 동작하므로 키보드 개폐 같은 추종은
-     * 유지되고, 기종마다 다른 잔여 오차만 사용자가 한 번 맞춰 두면
-     * 된다.
+     * 플로팅 아이콘을 화면 어느쪽 엣지에 붙일지 (v0.8.13). [ICON_SIDE_RIGHT]
+     * (기본) 또는 [ICON_SIDE_LEFT]. 아이콘 위치는 절대 좌표로 저장하지
+     * 않고 입력 박스 기준 상대 배치로 매번 계산한다 — 종전의 드래그 보정
+     * 오프셋(icon_offset_x/y, v0.2.40~v0.8.12)은 폴더블 접힘/펼침에서
+     * 위치가 어긋나는 문제로 v0.8.13에서 폐지했다.
      */
-    var iconOffsetX: Int
-        get() = prefs.getInt(KEY_ICON_OFFSET_X, 0)
+    var iconSide: String
+        get() = prefs.getString(KEY_ICON_SIDE, ICON_SIDE_RIGHT) ?: ICON_SIDE_RIGHT
         set(value) {
-            prefs.edit().putInt(KEY_ICON_OFFSET_X, value).apply()
-        }
-
-    var iconOffsetY: Int
-        get() = prefs.getInt(KEY_ICON_OFFSET_Y, 0)
-        set(value) {
-            prefs.edit().putInt(KEY_ICON_OFFSET_Y, value).apply()
+            prefs.edit().putString(KEY_ICON_SIDE, value).apply()
         }
 
     /**
@@ -153,21 +161,22 @@ class SettingsStore(context: Context) {
             prefs.edit().putLong(KEY_LAST_SEEN_VERSION, value).apply()
         }
 
-    /** 플로팅 버튼 위치(절대 좌표, TOP|START 기준). -1이면 저장된 위치 없음. */
-    var buttonX: Int
-        get() = prefs.getInt(KEY_BUTTON_X, -1)
-        set(value) {
-            prefs.edit().putInt(KEY_BUTTON_X, value).apply()
-        }
-
-    var buttonY: Int
-        get() = prefs.getInt(KEY_BUTTON_Y, -1)
-        set(value) {
-            prefs.edit().putInt(KEY_BUTTON_Y, value).apply()
-        }
-
-    fun saveButtonPosition(x: Int, y: Int) {
-        prefs.edit().putInt(KEY_BUTTON_X, x).putInt(KEY_BUTTON_Y, y).apply()
+    /**
+     * 종전 드래그 보정 오프셋(icon_offset_x/y, v0.2.40~v0.8.12)의 잔재
+     * 키를 한 번만 제거한다 (v0.8.17). 오프셋 읽기는 v0.8.13의 상대
+     * 앵커 도입 때 폐지됐지만, 그 이전 설치의 설정 파일에는 키가
+     * 그대로 남아 있다 — v0.8.17의 좌표계 구조 수정(원점 정렬)을
+     * 기점으로 잔재를 비워, 이후 어떤 코드도 낡은 오프셋을 다시
+     * 읽는 일이 없게 한다. 실행 여부는 전용 플래그로 기억해 두 번
+     * 지우지 않는다.
+     */
+    fun clearLegacyIconOffsetsOnce() {
+        if (prefs.getBoolean(KEY_LEGACY_OFFSETS_CLEARED, false)) return
+        prefs.edit()
+            .remove(LEGACY_KEY_ICON_OFFSET_X)
+            .remove(LEGACY_KEY_ICON_OFFSET_Y)
+            .putBoolean(KEY_LEGACY_OFFSETS_CLEARED, true)
+            .apply()
     }
 
     companion object {
@@ -176,11 +185,15 @@ class SettingsStore(context: Context) {
         private const val KEY_MODEL = "model"
         private const val KEY_UI_LANGUAGE = "ui_language"
         private const val KEY_AUTO_SEND = "auto_send"
-        private const val KEY_BUTTON_X = "button_x"
-        private const val KEY_BUTTON_Y = "button_y"
         private const val KEY_LAST_SOURCE = "last_recording_source"
+        private const val KEY_ANCHOR_DIAGNOSTICS = "anchor_diagnostics"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         private const val KEY_HINT_WORDS = "hint_words"
+
+        /** 종전 드래그 보정 오프셋의 잔재 키 (v0.2.40~v0.8.12에 쓰였고 v0.8.13에서 폐지) — v0.8.17에서 한 번만 제거한다. */
+        private const val LEGACY_KEY_ICON_OFFSET_X = "icon_offset_x"
+        private const val LEGACY_KEY_ICON_OFFSET_Y = "icon_offset_y"
+        private const val KEY_LEGACY_OFFSETS_CLEARED = "legacy_icon_offsets_cleared"
 
         /**
          * 전사 프롬프트의 기본 문맥 (v0.2.23). 공개 빌드에서는 비워 둔다 —
@@ -192,8 +205,11 @@ class SettingsStore(context: Context) {
 
         /** 오버레이 토글 키 — 설정 화면·접근성 서비스 리스너가 문자열로 대조하므로 공개 상수로 둔다. */
         const val KEY_OVERLAY_ENABLED = "overlay_enabled"
-        const val KEY_ICON_OFFSET_X = "icon_offset_x"
-        const val KEY_ICON_OFFSET_Y = "icon_offset_y"
+
+        /** 아이콘 엣지 위치 키·값 (v0.8.13) — 접근성 서비스 리스너가 변경을 대조하므로 공개 상수로 둔다. */
+        const val KEY_ICON_SIDE = "icon_side"
+        const val ICON_SIDE_RIGHT = "right"
+        const val ICON_SIDE_LEFT = "left"
 
         /** 블루투스 마이크 토글 키 — 접근성 서비스 리스너가 예열 시작/해제를 대조하므로 공개 상수로 둔다 (v0.2.2). */
         const val KEY_BLUETOOTH_MIC = "bluetooth_mic"
