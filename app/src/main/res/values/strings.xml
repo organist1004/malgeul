@@ -165,4 +165,28 @@
     <string name="toast_autosend_failed">Auto-send didn\'t work. Please check the text in the input field.</string>
     <string name="toast_send_button_not_found">Couldn\'t find the send button. The text has been entered, so just tap send.</string>
     <string name="error_store_interrupted">The app was interrupted, so the recording file couldn\'t be found</string>
+
+    <!-- Release & urgent update checker (v0.9.2) -->
+    <string name="btn_check_updates">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You\'re on the latest version.</string>
+    <string name="update_check_failed">Couldn\'t check for updates. Please try again later.</string>
+    <string name="update_available_badge">[New version]</string>
+    <string name="update_urgent_badge">[Urgent update]</string>
+    <string name="update_btn_now">Update now</string>
+    <string name="update_btn_notes">Release notes</string>
+    <string name="update_btn_dismiss">Dismiss</string>
+    <string name="update_available_status">Update available: v%1$s</string>
+    <string name="update_urgent_status">Urgent update available: v%1$s</string>
+
+    <!-- Anchor log send-only chooser (v0.9.10 r2, board row 136 standard) -->
+    <string name="btn_share_anchor_diagnostics">Send anchor log</string>
+    <string name="anchor_diagnostics_share_title">Send anchor log</string>
+    <string name="anchor_diagnostics_option_share">Share</string>
+    <string name="anchor_diagnostics_option_telegram">Telegram bot (@sulhee_log_bot)</string>
+    <string name="anchor_diagnostics_option_email">Email</string>
+    <string name="anchor_diagnostics_share_subject">Malgeul anchor log (%1$s)</string>
+    <string name="toast_anchor_diagnostics_empty">No anchor record saved yet.</string>
+    <string name="toast_anchor_diagnostics_telegram_fallback">Telegram is not installed. Opening the share sheet instead (send to @sulhee_log_bot).</string>
+    <string name="toast_anchor_diagnostics_no_email_app">No email app found.</string>
 </resources>

@@ -31,6 +31,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.jaewon.updatechecker.UpdateChecker
+import com.jaewon.updatechecker.UpdateManifest
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import java.text.SimpleDateFormat
@@ -54,6 +56,17 @@ class MainActivity : Activity() {
     private lateinit var llAdvancedServer: LinearLayout
     private lateinit var tvServerUrlGuide: TextView
     private lateinit var btnTestConnection: Button
+    private lateinit var llReleaseBanner: LinearLayout
+    private lateinit var tvReleaseBannerTitle: TextView
+    private lateinit var tvReleaseBannerSummary: TextView
+    private lateinit var btnReleaseUpdateNow: Button
+    private lateinit var btnReleaseNotes: Button
+    private lateinit var btnReleaseDismiss: Button
+    private lateinit var btnCheckUpdates: Button
+    private lateinit var tvUpdateCheckStatus: TextView
+    private var activeUpdateDecision: UpdateManifest.UpdateDecision? = null
+    private var currentVersionName: String = "0.0.0"
+    private var currentVersionCode: Int = 0
     private lateinit var tvConnectionResult: TextView
     private lateinit var rgModel: RadioGroup
     private lateinit var rbTurbo: RadioButton
@@ -153,6 +166,22 @@ class MainActivity : Activity() {
         llUpdateNotice = findViewById(R.id.llUpdateNotice)
         findViewById<Button>(R.id.btnUpdateNoticeAccessibility).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        currentVersionName = packageInfo.versionName ?: "0.0.0"
+        currentVersionCode = versionCode.toInt()
+        setupUpdateCheckerUi()
+        UpdateChecker.checkOnLaunchIfDue(
+            this,
+            UpdateChecker.MALGEUL_MANIFEST_URL,
+            UpdateChecker.PLATFORM_ANDROID,
+            currentVersionName,
+            currentVersionCode
+        ) { decision, err ->
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                handleUpdateCheckResult(decision, err, manual = false)
+            }
         }
 
         etServerUrl = findViewById(R.id.etServerUrl)
@@ -337,6 +366,10 @@ class MainActivity : Activity() {
 
         findViewById<Button>(R.id.btnShareLog).setOnClickListener {
             shareAppLog()
+        }
+
+        findViewById<Button>(R.id.btnShareAnchorDiagnostics).setOnClickListener {
+            showAnchorDiagnosticsSendDialog()
         }
 
         // v0.8: 3탭 바인딩
@@ -983,7 +1016,99 @@ class MainActivity : Activity() {
         llUpdateNotice.visibility = if (zombie) View.VISIBLE else View.GONE
     }
 
-    /** 접근성 서비스가 녹음 시작 때 저장해 둔 마지막 마이크 소스를 보여준다 (v0.1.9). */
+
+    /**
+     * '앵커 기록 보내기' 3가지 전송 선택지 (v0.9.10 r2, 보드 136행 전 앱 표준).
+     * 진단 로그는 화면에 표시하지 않고 백그라운드에 보관한 뒤, 버튼 탭 시
+     * 공유 / 텔레그램 봇(@sulhee_log_bot) / 이메일 세 가지 중 선택해 보낸다.
+     */
+    private fun showAnchorDiagnosticsSendDialog() {
+        val payload = buildAnchorDiagnosticsPayload()
+        if (payload == null) {
+            Toast.makeText(this, getString(R.string.toast_anchor_diagnostics_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = arrayOf(
+            getString(R.string.anchor_diagnostics_option_share),
+            getString(R.string.anchor_diagnostics_option_telegram),
+            getString(R.string.anchor_diagnostics_option_email)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.anchor_diagnostics_share_title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> sendAnchorDiagnosticsViaShare(payload)
+                    1 -> sendAnchorDiagnosticsViaTelegram(payload)
+                    2 -> sendAnchorDiagnosticsViaEmail(payload)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun buildAnchorDiagnosticsPayload(): String? {
+        val raw = settingsStore.anchorDiagnostics.trim()
+        if (raw.isEmpty()) return null
+        val pInfo = packageManager.getPackageInfo(packageName, 0)
+        val vName = pInfo.versionName ?: "?"
+        val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pInfo.versionCode.toLong()
+        }
+        return buildString {
+            append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append(" (Android ").append(Build.VERSION.RELEASE)
+                .append(", SDK ").append(Build.VERSION.SDK_INT).append(")\n")
+            append("app: malgeul v").append(vName).append(" (").append(vCode).append(")\n")
+            append("---\n")
+            append(raw)
+        }
+    }
+
+    private fun sendAnchorDiagnosticsViaShare(payload: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.anchor_diagnostics_share_subject, Build.MODEL))
+            putExtra(Intent.EXTRA_TEXT, payload)
+        }
+        startActivity(Intent.createChooser(intent, getString(R.string.anchor_diagnostics_share_title)))
+    }
+
+    private fun sendAnchorDiagnosticsViaTelegram(payload: String) {
+        // 기존 앱 로그 전송(shareAppLog)과 동일하게 텔레그램 앱(@sulhee_log_bot)을 대상으로 전달.
+        // 소스 내 하드코딩 봇 토큰은 없으며, 미설치 시 일반 공유 시트로 안전하게 폴백한다.
+        val text = getString(R.string.anchor_diagnostics_share_subject, Build.MODEL) +
+            " (받는 곳: @sulhee_log_bot)\n\n" + payload
+        val tgIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            setPackage("org.telegram.messenger")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        try {
+            startActivity(tgIntent)
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.toast_anchor_diagnostics_telegram_fallback), Toast.LENGTH_SHORT).show()
+            sendAnchorDiagnosticsViaShare(text)
+        }
+    }
+
+    private fun sendAnchorDiagnosticsViaEmail(payload: String) {
+        // 프로젝트 내 하드코딩된 수신자 메일 주소가 없으므로 빈 mailto: 작성기로 호출한다.
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:")
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.anchor_diagnostics_share_subject, Build.MODEL))
+            putExtra(Intent.EXTRA_TEXT, payload)
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.toast_anchor_diagnostics_no_email_app), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+        /** 접근성 서비스가 녹음 시작 때 저장해 둔 마지막 마이크 소스를 보여준다 (v0.1.9). */
     private fun refreshLastSource() {
         tvLastSource.text = when (settingsStore.lastRecordingSource) {
             SettingsStore.SOURCE_BLUETOOTH -> getString(R.string.last_source_bluetooth)
@@ -1094,6 +1219,107 @@ class MainActivity : Activity() {
         return enabledServices.any { info ->
             val serviceInfo = info.resolveInfo.serviceInfo
             serviceInfo.packageName == packageName && serviceInfo.name == targetClassName
+        }
+    }
+
+    private fun setupUpdateCheckerUi() {
+        llReleaseBanner = findViewById(R.id.llReleaseBanner)
+        tvReleaseBannerTitle = findViewById(R.id.tvReleaseBannerTitle)
+        tvReleaseBannerSummary = findViewById(R.id.tvReleaseBannerSummary)
+        btnReleaseUpdateNow = findViewById(R.id.btnReleaseUpdateNow)
+        btnReleaseNotes = findViewById(R.id.btnReleaseNotes)
+        btnReleaseDismiss = findViewById(R.id.btnReleaseDismiss)
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates)
+        tvUpdateCheckStatus = findViewById(R.id.tvUpdateCheckStatus)
+
+        btnReleaseUpdateNow.setOnClickListener {
+            activeUpdateDecision?.downloadUrl?.takeIf { it.isNotEmpty() }?.let { url ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        }
+        btnReleaseNotes.setOnClickListener {
+            activeUpdateDecision?.notesUrl?.takeIf { it.isNotEmpty() }?.let { url ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        }
+        btnReleaseDismiss.setOnClickListener {
+            activeUpdateDecision?.let { d ->
+                UpdateChecker.markSeen(this, d.noticeId, d.platformBuild)
+            }
+            activeUpdateDecision = null
+            llReleaseBanner.visibility = View.GONE
+        }
+        btnCheckUpdates.setOnClickListener {
+            btnCheckUpdates.isEnabled = false
+            tvUpdateCheckStatus.visibility = View.VISIBLE
+            tvUpdateCheckStatus.text = getString(R.string.update_checking)
+            UpdateChecker.checkNow(
+                this,
+                UpdateChecker.MALGEUL_MANIFEST_URL,
+                UpdateChecker.PLATFORM_ANDROID,
+                currentVersionName,
+                currentVersionCode
+            ) { decision, err ->
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    btnCheckUpdates.isEnabled = true
+                    handleUpdateCheckResult(decision, err, manual = true)
+                }
+            }
+        }
+    }
+
+    private fun handleUpdateCheckResult(
+        decision: UpdateManifest.UpdateDecision?,
+        error: Exception?,
+        manual: Boolean
+    ) {
+        if (error != null || decision == null) {
+            Log.w(TAG, "업데이트 확인 실패", error)
+            if (manual) {
+                tvUpdateCheckStatus.visibility = View.VISIBLE
+                tvUpdateCheckStatus.text = getString(R.string.update_check_failed)
+            }
+            return
+        }
+        if (decision.shouldShow) {
+            activeUpdateDecision = decision
+            val isKo = resources.configuration.locales[0].language == "ko"
+            val badge = getString(
+                if (decision.isUrgent) R.string.update_urgent_badge
+                else R.string.update_available_badge
+            )
+            val titleText = decision.title(isKo).ifEmpty { "v${decision.latestVersion}" }
+            tvReleaseBannerTitle.text = "$badge $titleText"
+            tvReleaseBannerSummary.text = decision.summary(isKo)
+            tvReleaseBannerTitle.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (decision.isUrgent) R.color.series_err else R.color.series_ink
+                )
+            )
+            btnReleaseNotes.visibility =
+                if (decision.notesUrl.isNotEmpty()) View.VISIBLE else View.GONE
+            btnReleaseUpdateNow.visibility =
+                if (decision.downloadUrl.isNotEmpty()) View.VISIBLE else View.GONE
+            llReleaseBanner.visibility = View.VISIBLE
+            if (manual) {
+                tvUpdateCheckStatus.visibility = View.VISIBLE
+                tvUpdateCheckStatus.text = getString(
+                    if (decision.isUrgent) R.string.update_urgent_status
+                    else R.string.update_available_status,
+                    decision.latestVersion
+                )
+                selectTab(0)
+            }
+        } else {
+            // 최신 버전(up_to_date)이거나 만료(expired)·이미 본 공지면 배너 즉시 소멸.
+            activeUpdateDecision = null
+            llReleaseBanner.visibility = View.GONE
+            if (manual) {
+                tvUpdateCheckStatus.visibility = View.VISIBLE
+                tvUpdateCheckStatus.text = getString(R.string.update_up_to_date)
+            }
         }
     }
 

@@ -90,6 +90,71 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
+                <!-- 앱 내 릴리스·긴급 배포 배너 (v0.9.2, organist.kr/updates/malgeul.json) -->
+                <LinearLayout
+                    android:id="@+id/llReleaseBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/card_bg"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvReleaseBannerTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/series_ink"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvReleaseBannerSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/series_ink2"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnReleaseUpdateNow"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/btn_primary"
+                            android:text="@string/update_btn_now"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnReleaseNotes"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/btn_ghost"
+                            android:text="@string/update_btn_notes"
+                            android:textColor="@color/series_violet_deep"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnReleaseDismiss"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/btn_ghost"
+                            android:text="@string/update_btn_dismiss"
+                            android:textColor="@color/series_ink2"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -351,6 +416,33 @@
                     android:text="@string/version_checking"
                     android:textColor="@color/series_ink2"
                     android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnCheckUpdates"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/btn_ghost"
+                        android:text="@string/btn_check_updates"
+                        android:textColor="@color/series_violet_deep"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvUpdateCheckStatus"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:textColor="@color/series_ink2"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/llUpdateNotice"
@@ -794,6 +886,15 @@
                         android:textColor="@color/series_ink"
                         android:textSize="14sp" />
                 </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnShareAnchorDiagnostics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/btn_ghost"
+                    android:text="@string/btn_share_anchor_diagnostics"
+                    android:textColor="@color/series_violet_deep" />
 
                 <TextView
                     android:id="@+id/tvVersionBottom"

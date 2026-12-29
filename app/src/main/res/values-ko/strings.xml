@@ -164,4 +164,28 @@
     <string name="toast_autosend_failed">자동 전송이 안 됐어요. 입력란의 내용을 확인해 주세요.</string>
     <string name="toast_send_button_not_found">전송 버튼을 찾지 못했어요. 텍스트는 입력돼 있으니 보내기만 눌러 주세요.</string>
     <string name="error_store_interrupted">앱이 중단돼 녹음 파일을 찾을 수 없습니다</string>
+
+    <!-- 앱 내 릴리스·긴급 업데이트 알림 (v0.9.2) -->
+    <string name="btn_check_updates">업데이트 확인</string>
+    <string name="update_checking">업데이트 확인 중…</string>
+    <string name="update_up_to_date">최신 버전을 사용 중입니다.</string>
+    <string name="update_check_failed">업데이트를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="update_available_badge">[새 버전]</string>
+    <string name="update_urgent_badge">[긴급 업데이트]</string>
+    <string name="update_btn_now">지금 업데이트</string>
+    <string name="update_btn_notes">변경 내용</string>
+    <string name="update_btn_dismiss">닫기</string>
+    <string name="update_available_status">새 버전 있음: v%1$s</string>
+    <string name="update_urgent_status">긴급 업데이트 있음: v%1$s</string>
+
+    <!-- 앵커 기록 보내기 3가지 전송 선택 (v0.9.10 r2, 보드 136행 전 앱 표준) -->
+    <string name="btn_share_anchor_diagnostics">앵커 기록 보내기</string>
+    <string name="anchor_diagnostics_share_title">앵커 기록 보내기</string>
+    <string name="anchor_diagnostics_option_share">공유</string>
+    <string name="anchor_diagnostics_option_telegram">텔레그램 봇 (@sulhee_log_bot)</string>
+    <string name="anchor_diagnostics_option_email">이메일</string>
+    <string name="anchor_diagnostics_share_subject">말글 앵커 기록 (%1$s)</string>
+    <string name="toast_anchor_diagnostics_empty">저장된 앵커 기록이 아직 없습니다.</string>
+    <string name="toast_anchor_diagnostics_telegram_fallback">텔레그램이 설치돼 있지 않아 공유 시트로 엽니다 (@sulhee_log_bot으로 보내 주세요).</string>
+    <string name="toast_anchor_diagnostics_no_email_app">이메일 앱을 찾을 수 없습니다.</string>
 </resources>

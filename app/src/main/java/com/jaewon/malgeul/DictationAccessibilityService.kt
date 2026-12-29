@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Path
@@ -322,6 +323,14 @@ class DictationAccessibilityService : AccessibilityService() {
      * 읽을 수 있게 하는 것이 목적이다.
      */
     private var diagPostLayout: String? = null
+    /** 최근 하강/상승·앵커 재확정 스냅샷 및 판정 상세 누적 로그 (최대 50건, v0.9.12). */
+    private val anchorDiagnosticsLog = AnchorDiagnosticsLog()
+    /** 진단문 parents: 항목용 최근 상위 노드 체인 (최대 5단계, v0.9.11). */
+    private var diagParents: List<String> = emptyList()
+    /** 직전 edgeAnchoredX() 진단 메타 (v0.9.12 판정 누적 기록용). */
+    private var diagFormMode: String = "-"
+    private var diagIsBar: Boolean = false
+    private var diagFallbackUsed: Boolean = false
 
     /**
      * 활성 창의 영역. v0.2.35~v0.8.12에서는 아이콘 위치의 1차 기준
@@ -344,12 +353,31 @@ class DictationAccessibilityService : AccessibilityService() {
 
     // 창 내용 변경 이벤트는 연속으로 쏟아질 수 있어, 포커스 재평가를
     // 하나로 합쳐 짧게 미뤄 실행한다 (v0.2.27 필드 추종).
-    private val contentReevalRunnable = Runnable { refreshFocusedField() }
+    private var lastReevalTriggerSource: String = "init"
+    private val contentReevalRunnable = Runnable { refreshFocusedField("content") }
 
     // 창 구성 변경 이벤트(키보드 개폐·분할화면 전환 등)도 전환 도중
     // 연속으로 올 수 있어, 재평가를 하나로 합쳐 짧게 미뤄 실행한다
     // (v0.8.17 — 전환이 끝난 bounds로 한 번만 앵커를 다시 맞춘다).
-    private val windowsChangedReevalRunnable = Runnable { refreshFocusedField() }
+    private val clickReevalRunnable = Runnable { refreshFocusedField("click") }
+    private var windowsReevalPending: Boolean = false
+    private var lastObservedKeyboardTop: Int? = null
+    private val windowsChangedReevalRunnable = Runnable {
+        windowsReevalPending = false
+        refreshFocusedField(lastReevalTriggerSource)
+    }
+    /**
+     * 키보드 내림 애니메이션 종료 후 최종 하단 캡슐 bounds로 다단계 재확정 (v0.9.8).
+     * Fold6 One UI 등에서 320ms보다 늦게 끝나는 하강/리레이아웃을 덮기 위해
+     * 150ms(기본 창 변경) + 320ms(1차 정착) + 550ms(2차 정착) 시퀀스로
+     * 캐시를 비우고 신선한 노드를 다시 읽어 최종 Y 및 우측 끝 X를 확정한다.
+     */
+    private val imeDropSettleRunnable1 = Runnable {
+        refreshFocusedField("ime_drop_settle_320", forceFresh = true)
+    }
+    private val imeDropSettleRunnable2 = Runnable {
+        refreshFocusedField("ime_drop_settle_550", forceFresh = true)
+    }
 
     // 지금 아이콘에 적용돼 있는 외형이 대기(WAITING) 형태인지 (v0.2.27).
     // 레이아웃 기본값은 사용 중 형태(불투명 남색)이므로 false로 시작하고,
@@ -439,6 +467,9 @@ class DictationAccessibilityService : AccessibilityService() {
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
             x = 0
             y = 0
@@ -673,7 +704,7 @@ class DictationAccessibilityService : AccessibilityService() {
      * 아이콘 외형을 포커스 연동 상태에 맞춘다 (v0.2.27, 투명도는 v0.8.13).
      *
      * - WAITING·NO_FOCUS(준비·녹음 세션이 없음): 대기 외형 — 이중 톤
-     *   원반(floating_waiting_bg: 어두운 바깥 테두리 + 밝은 원반 +
+     *   원반(floating_waiting_bg: 어두운 바깥 테두리 #1A1A1A + 투명 채움 +
      *   흰 안쪽 테두리)에 마이크 글리프 어두운 틴트
      *   ([WAITING_GLYPH_COLOR]), 그리고 오버레이 전체를 반투명
      *   ([WAITING_ICON_ALPHA])하게 흐릿하게 둔다. v0.8.15까지의
@@ -799,13 +830,47 @@ class DictationAccessibilityService : AccessibilityService() {
     private fun edgeAnchoredX(viewWidth: Int): Int {
         val metrics = resources.displayMetrics
         val margin = (EDGE_MARGIN_DP * metrics.density).toInt()
-        return if (settingsStore.iconSide == SettingsStore.ICON_SIDE_LEFT) {
-            clampButtonX(margin, viewWidth)
-        } else {
-            // 화면 너비는 clamp와 같은 기준(currentScreenBounds)으로
-            // 잡는다 (v0.8.17).
-            clampButtonX(screenWidthPx() - margin - viewWidth, viewWidth)
-        }
+        val alignRight = settingsStore.iconSide != SettingsStore.ICON_SIDE_LEFT
+        val anchor = focusedAnchorBounds ?: focusedFieldBounds
+        val win = focusedWindowBounds
+        val isBar = focusedAnchorBounds != null && focusedAnchorIsBar
+        val winW = win?.width() ?: screenWidthPx()
+        val winH = win?.height() ?: 0
+        val fullH = metrics.heightPixels
+        val xRes = AnchorMath.anchorXResult(
+            alignRight = alignRight,
+            anchorLeft = anchor?.left,
+            anchorRight = anchor?.right,
+            windowLeft = win?.left,
+            windowRight = win?.right,
+            screenWidth = screenWidthPx(),
+            viewWidth = viewWidth,
+            marginPx = margin,
+            isBarContainer = isBar,
+            windowHeight = winH,
+            fullScreenHeight = fullH,
+            useUnfoldedFullWidthRatio = true
+        )
+        val formMode = if (AnchorMath.isNarrowForm(winW, winH, fullH)) "folded" else "unfolded"
+        val barL = anchor?.left ?: -1
+        val barR = anchor?.right ?: -1
+        val winR = win?.right ?: -1
+        val msg = "anchorX pkg=${focusedFieldPackage ?: "-"} form=$formMode winW=$winW windowRight=$winR " +
+            "imeVisible=${lastObservedKeyboardTop != null} trigger=$lastReevalTriggerSource " +
+            "alignRight=$alignRight isBar=$isBar fallback=${xRes.fallbackUsed} " +
+            "barLeft=$barL barRight=$barR chosenBarBounds=$anchor winBounds=$win " +
+            "screenW=${screenWidthPx()} viewW=$viewWidth margin=$margin chosenAnchorX=${xRes.x}"
+        Log.i("MalgeulAnchor", msg)
+        diagFormMode = formMode
+        diagIsBar = isBar
+        diagFallbackUsed = xRes.fallbackUsed
+        appendAnchorTrace(
+            "pkg=${focusedFieldPackage ?: "-"} form=$formMode winW=$winW windowRight=$winR " +
+                "barLeft=$barL barRight=$barR isBar=$isBar fallback=${xRes.fallbackUsed} " +
+                "chosenAnchorX=${xRes.x} trig=$lastReevalTriggerSource " +
+                "ime=${lastObservedKeyboardTop ?: "off"}"
+        )
+        return xRes.x
     }
 
     /**
@@ -1005,54 +1070,72 @@ class DictationAccessibilityService : AccessibilityService() {
         // 새 판정이 기록되면 이전 판정의 실측 줄은 무효 — 보정 패스가
         // 이번 판정의 값으로 다시 채운다.
         diagPostLayout = null
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val fieldText = buildString {
+            append(focusedFieldClassName ?: "-")
+            focusedFieldBounds?.let { append(' ').append(it.toShortString()) }
+        }
+        val barText = buildString {
+            append(focusedAnchorClassName ?: "-")
+            focusedAnchorBounds?.let { append(' ').append(it.toShortString()) }
+        }
+        val sourceText = buildString {
+            append(diagSource)
+            diagBounds?.let { append(' ').append(it.toShortString()) }
+        }
+        val modeText = when {
+            diagDecision != null -> when (diagDecision!!.mode) {
+                AnchorMath.Mode.ABOVE -> "above"
+                AnchorMath.Mode.BELOW -> "below"
+                AnchorMath.Mode.ABOVE_ESTIMATE ->
+                    "above-estimate(barTop=${diagDecision!!.estimatedBarTop})"
+            }
+            diagFallbackRef != null -> "fallback(ref=$diagFallbackRef)"
+            else -> "-"
+        }
+        val viewText = if (diagViewHeight > 0) {
+            buildString {
+                append(diagViewWidth).append('x').append(diagViewHeight)
+                    .append(" btnInset=").append(diagButtonInset)
+                    .append(" btnH=").append(diagButtonHeight)
+                anchorTargetButtonBottom?.let { append(" targetBtnBottom=").append(it) }
+            }
+        } else null
+        anchorDiagnosticsLog.recordDecision(
+            AnchorDiagnosticsLog.DecisionEntry(
+                timestamp = time,
+                packageName = focusedFieldPackage ?: "-",
+                form = diagFormMode,
+                fieldText = fieldText,
+                barText = barText,
+                sourceText = sourceText,
+                verdict = diagVerdict,
+                modeText = modeText,
+                computedX = layoutParams?.x,
+                computedY = layoutParams?.y,
+                isBar = diagIsBar,
+                fallback = diagFallbackUsed,
+                viewText = viewText,
+                postText = null,
+                parents = diagParents
+            )
+        )
         renderAnchorDiagnostics()
     }
 
     /**
-     * 앵커 진단 문구를 현재 요소들로 조립해 저장소에 쓴다 (v0.8.15,
-     * v0.8.16에서 실측 줄 보강). 'view:' 줄은 측정된 창 크기와 창 안
-     * 버튼 하단 인셋·버튼 높이를, 'post:' 줄은 적용 뒤
-     * getLocationOnScreen으로 읽은 실제 창·버튼 위치와 보정량을
-     * 보여준다 — params.y(적용한 값)와 실제 렌더링 위치의 차이가
-     * 있으면 그 차이 자체가 숫자로 드러나는 것이 v0.8.16 계측의
-     * 목적이다.
+     * 앵커 진단 문구를 현재 누적 로그에서 조립해 저장소에 쓴다 (v0.9.12, 보드 137행).
+     * 최근 50건의 판정 상세(패키지명·폼·계산 위치·실제 렌더링 위치)와
+     * 최근 50줄의 trace(실측 post 병기)를 25,000자 상한 내에서 보관한다.
      */
+    private fun appendAnchorTrace(entry: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+        anchorDiagnosticsLog.appendTrace(stamp, entry)
+    }
+
     private fun renderAnchorDiagnostics() {
         if (!::settingsStore.isInitialized) return
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val sb = StringBuilder()
-        sb.append(time)
-        focusedFieldPackage?.let { sb.append(" · ").append(it) }
-        sb.append("\nfield: ").append(focusedFieldClassName ?: "-")
-        focusedFieldBounds?.let { sb.append(' ').append(it.toShortString()) }
-        sb.append("\nbar: ").append(focusedAnchorClassName ?: "-")
-        focusedAnchorBounds?.let { sb.append(' ').append(it.toShortString()) }
-        sb.append("\nsource: ").append(diagSource)
-        diagBounds?.let { sb.append(' ').append(it.toShortString()) }
-        sb.append("\nverdict: ").append(diagVerdict)
-        sb.append("\nmode: ")
-        when {
-            diagDecision != null -> sb.append(
-                when (diagDecision!!.mode) {
-                    AnchorMath.Mode.ABOVE -> "above"
-                    AnchorMath.Mode.BELOW -> "below"
-                    AnchorMath.Mode.ABOVE_ESTIMATE ->
-                        "above-estimate(barTop=${diagDecision!!.estimatedBarTop})"
-                }
-            )
-            diagFallbackRef != null ->
-                sb.append("fallback(ref=").append(diagFallbackRef).append(')')
-            else -> sb.append('-')
-        }
-        layoutParams?.let { sb.append(" · x=").append(it.x).append(" y=").append(it.y) }
-        if (diagViewHeight > 0) {
-            sb.append("\nview: ").append(diagViewWidth).append('x').append(diagViewHeight)
-                .append(" btnInset=").append(diagButtonInset)
-                .append(" btnH=").append(diagButtonHeight)
-            anchorTargetButtonBottom?.let { sb.append(" targetBtnBottom=").append(it) }
-        }
-        diagPostLayout?.let { sb.append("\npost: ").append(it) }
-        val text = sb.toString()
+        val text = anchorDiagnosticsLog.render(AnchorDiagnosticsLog.MAX_TOTAL_CHARS)
         if (settingsStore.anchorDiagnostics != text) {
             settingsStore.anchorDiagnostics = text
         }
@@ -1101,7 +1184,10 @@ class DictationAccessibilityService : AccessibilityService() {
      */
     private fun correctionSignature(targetBottom: Int?): String? {
         val target = targetBottom ?: return null
-        return "${focusLink.focusedFieldKey}|${currentKeyboardTop()}|$target"
+        val wb = focusedWindowBounds
+        val screen = currentScreenBounds()
+        return "${focusLink.focusedFieldKey}|${currentKeyboardTop()}|$target|" +
+            "${wb?.width() ?: 0}x${wb?.height() ?: 0}|${screen.width()}x${screen.height()}"
     }
 
     /**
@@ -1162,10 +1248,15 @@ class DictationAccessibilityService : AccessibilityService() {
             val actualBottom = btnLoc[1] + btnHeight
             val delta = AnchorMath.correctionDelta(target, actualBottom)
             val btnOffsetInWindow = btnLoc[1] - winLoc[1]
-            diagPostLayout =
+            val postFull =
                 "win=(${winLoc[0]},${winLoc[1]}) btn=(${btnLoc[0]},${btnLoc[1]})" +
                     " btnBottom=$actualBottom btnOffsetY=$btnOffsetInWindow" +
                     " delta=$delta tries=$anchorCorrectionCount"
+            diagPostLayout = postFull
+            anchorDiagnosticsLog.updateLatestDecisionPost(postFull)
+            anchorDiagnosticsLog.attachPostToLatestTrace(
+                "post=(${btnLoc[0]},${btnLoc[1]}) btnBottom=$actualBottom"
+            )
             renderAnchorDiagnostics()
             Log.i(
                 TAG,
@@ -1231,26 +1322,70 @@ class DictationAccessibilityService : AccessibilityService() {
      */
     private fun computeBarBounds(
         field: AccessibilityNodeInfo,
-        fieldBounds: Rect
+        fieldBounds: Rect,
+        windowBounds: Rect? = null
     ): BarBoundsResult {
         val density = resources.displayMetrics.density
         val minRightExtend = (40 * density).toInt()
+        val isGeminiHost = AnchorMath.isGeminiPackage(focusedFieldPackage)
+        // v0.9.11 (보드 82행 Fold6 SM-F956W 실기기 trace 반영):
+        // googlequicksearchbox/bard 호스트에서는 Compose/Fragment 계층이 깊고 패딩·반올림
+        // 오차가 생길 수 있어 depth 8→12, 높이 상한 max(fieldH*3, 128dp), 수직 허용 오차 6dp로
+        // 확장한다. 타 앱은 기존 높이 상한(max(fieldH*2, 96dp))을 유지한다.
+        val maxBarHeight = if (isGeminiHost) {
+            maxOf(fieldBounds.height() * 3, (128 * density).toInt())
+        } else {
+            maxOf(fieldBounds.height() * 2, (96 * density).toInt())
+        }
+        val verticalTol = if (isGeminiHost) (6 * density).toInt() else 0
+        val maxDepth = if (isGeminiHost) 12 else 8
+        val maxDualSideExpand = (100 * density).toInt()
+        val ancestorTrace = StringBuilder()
+        val parentSnapshots = ArrayList<String>(5)
         var result: Rect? = null
         var resultClassName: String? = null
         var node: AccessibilityNodeInfo? = field.parent
         var depth = 0
-        while (node != null && depth < 4) {
+        while (node != null && depth < maxDepth) {
             val b = Rect()
             node.getBoundsInScreen(b)
-            if (result == null &&
-                b.right - fieldBounds.right >= minRightExtend &&
-                b.height() <= fieldBounds.height() * 2 &&
-                b.top <= fieldBounds.top &&
-                b.bottom >= fieldBounds.bottom
-            ) {
+            val clsShort = node.className?.toString()?.substringAfterLast('.') ?: "?"
+            if (parentSnapshots.size < 5) {
+                parentSnapshots.add("d$depth $clsShort ${b.toShortString()} cc=${node.childCount}")
+            }
+            val enclosesField = AnchorMath.enclosesFieldForBar(
+                fieldLeft = fieldBounds.left,
+                fieldTop = fieldBounds.top,
+                fieldRight = fieldBounds.right,
+                fieldBottom = fieldBounds.bottom,
+                candLeft = b.left,
+                candTop = b.top,
+                candRight = b.right,
+                candBottom = b.bottom,
+                minRightExtendPx = minRightExtend,
+                maxBarHeightPx = maxBarHeight,
+                verticalTolerancePx = verticalTol
+            )
+            val prev = result
+            val skipOuter = enclosesField && prev != null && AnchorMath.isOuterCenteringWrapper(
+                prevLeft = prev.left,
+                prevRight = prev.right,
+                candidateLeft = b.left,
+                candidateRight = b.right,
+                candidateChildCount = node.childCount,
+                windowLeft = windowBounds?.left,
+                windowRight = windowBounds?.right,
+                maxDualSideExpandPx = maxDualSideExpand
+            )
+            val picked = enclosesField && !skipOuter && (prev == null || b.width() > prev.width())
+            if (picked) {
                 result = b
                 resultClassName = node.className?.toString()
             }
+            if (ancestorTrace.isNotEmpty()) ancestorTrace.append(" | ")
+            ancestorTrace.append(
+                "d$depth($clsShort cc=${node.childCount} b=$b enc=$enclosesField skip=$skipOuter pick=$picked)"
+            )
             val next = node.parent
             node.recycle()
             node = next
@@ -1261,11 +1396,121 @@ class DictationAccessibilityService : AccessibilityService() {
             node.recycle()
             node = next
         }
-        return if (result != null) {
-            BarBoundsResult(result, resultClassName, true)
-        } else {
-            BarBoundsResult(Rect(fieldBounds), field.className?.toString(), false)
+        diagParents = parentSnapshots
+        // v0.9.13 (보드 82행 Fold8 펼침 실측):
+        // 조상 탐색이 d0 ScrollView → d1 FrameLayout 전체 화면으로 점프해 캡슐을 못 잡은 경우,
+        // Gemini 호스트에 한해 EditText와 같은 수직 띠의 형제/인접 버튼 노드(마이크·Live 등)까지
+        // 확장 탐색해 실제 캡슐의 우측 끝을 구한다.
+        val expandedGeminiBand = if (result == null && isGeminiHost) {
+            expandGeminiCapsuleByVerticalBand(
+                field = field,
+                fieldBounds = fieldBounds,
+                windowBounds = windowBounds,
+                density = density,
+                minRightExtendPx = minRightExtend,
+                maxBandHeightPx = maxBarHeight
+            )
+        } else null
+        val finalResult = when {
+            result != null -> BarBoundsResult(result, resultClassName, true)
+            expandedGeminiBand != null -> BarBoundsResult(expandedGeminiBand, "gemini-band-expanded", true)
+            else -> BarBoundsResult(Rect(fieldBounds), field.className?.toString(), false)
         }
+        Log.i(
+            "MalgeulAnchor",
+            "barBounds pkg=${focusedFieldPackage ?: "-"} gemini=$isGeminiHost " +
+                "imeVisible=${lastObservedKeyboardTop != null} trigger=$lastReevalTriggerSource " +
+                "field=$fieldBounds win=$windowBounds chosenBarBounds=${finalResult.bounds} " +
+                "isBar=${finalResult.isBarContainer} chain=[$ancestorTrace]"
+        )
+        return finalResult
+    }
+
+    /**
+     * Gemini 호스트에서 조상 탐색이 캡슐 컨테이너를 못 잡았을 때, 최대 4단계 상위까지
+     * 올라가며 EditText와 같은 수직 띠에 위치한 형제/인접 버튼 노드(마이크·Live 등)의
+     * 경계를 수집해 우측 끝을 확장한다 (v0.9.13, 보드 82행 Fold8 펼침 실측).
+     */
+    private fun expandGeminiCapsuleByVerticalBand(
+        field: AccessibilityNodeInfo,
+        fieldBounds: Rect,
+        windowBounds: Rect?,
+        density: Float,
+        minRightExtendPx: Int,
+        maxBandHeightPx: Int
+    ): Rect? {
+        val winW = windowBounds?.width() ?: screenWidthPx()
+        val maxCandWidth = (winW * 0.90f).toInt().coerceAtLeast(fieldBounds.width())
+        val maxGapPx = (160 * density).toInt()
+        val bandVertTolPx = (16 * density).toInt()
+        val candidates = ArrayList<AnchorMath.RectBox>()
+        val maxNodes = 120
+        var visited = 0
+
+        fun collectSubtree(rootNode: AccessibilityNodeInfo, depth: Int) {
+            if (visited >= maxNodes || depth > 5) return
+            val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            queue.addLast(rootNode to depth)
+            while (queue.isNotEmpty() && visited < maxNodes) {
+                val (cur, d) = queue.removeFirst()
+                visited++
+                val r = Rect()
+                cur.getBoundsInScreen(r)
+                if (r.width() in 1..maxCandWidth &&
+                    r.right > fieldBounds.right &&
+                    AnchorMath.isInSameVerticalBand(
+                        fieldTop = fieldBounds.top,
+                        fieldBottom = fieldBounds.bottom,
+                        candTop = r.top,
+                        candBottom = r.bottom,
+                        verticalTolerancePx = bandVertTolPx,
+                        maxBandHeightPx = maxBandHeightPx
+                    )
+                ) {
+                    candidates.add(AnchorMath.RectBox(r.left, r.top, r.right, r.bottom))
+                }
+                if (d < 5) {
+                    for (i in 0 until cur.childCount) {
+                        val child = cur.getChild(i) ?: continue
+                        queue.addLast(child to (d + 1))
+                    }
+                }
+                if (cur !== rootNode) {
+                    cur.recycle()
+                }
+            }
+            while (queue.isNotEmpty()) {
+                val (rem, _) = queue.removeFirst()
+                if (rem !== rootNode) rem.recycle()
+            }
+        }
+
+        var scope: AccessibilityNodeInfo? = field.parent
+        var hops = 0
+        while (scope != null && hops < 4) {
+            collectSubtree(scope, 0)
+            val expanded = AnchorMath.expandBandRightEdge(
+                fieldLeft = fieldBounds.left,
+                fieldTop = fieldBounds.top,
+                fieldRight = fieldBounds.right,
+                fieldBottom = fieldBounds.bottom,
+                candidates = candidates,
+                maxHorizontalGapPx = maxGapPx,
+                verticalTolerancePx = bandVertTolPx,
+                maxBandHeightPx = maxBandHeightPx,
+                maxCandidateWidthPx = maxCandWidth
+            )
+            if (expanded.right >= fieldBounds.right + minRightExtendPx) {
+                scope.recycle()
+                return Rect(expanded.left, expanded.top, expanded.right, expanded.bottom)
+            }
+            val next = scope.parent
+            scope.recycle()
+            scope = next
+            hops++
+        }
+        scope?.recycle()
+        return null
     }
 
     /**
@@ -1314,10 +1559,16 @@ class DictationAccessibilityService : AccessibilityService() {
      * (v0.2.26). 우리 앱 자신의 화면은 대상이 아니다 — 설정 화면의
      * 입력칸에서까지 아이콘이 뜨고 녹음이 시작되면 안 된다.
      */
-    private fun refreshFocusedField() {
+    private fun refreshFocusedField(triggerSource: String = "manual", forceFresh: Boolean = false) {
+        lastReevalTriggerSource = triggerSource
         if (!overlayAttached) return
         val root = rootInActiveWindow ?: return
         try {
+            if (forceFresh) {
+                try { root.refresh() } catch (_: Exception) {}
+                lastCorrectedSignature = null
+                lastCorrectedY = null
+            }
             val rootPackage = root.packageName?.toString()
             if (rootPackage == packageName || rootPackage in LAUNCHER_PACKAGES) {
                 // 우리 앱 화면과 홈 화면(런처)에서는 아이콘을 띄우지
@@ -1332,6 +1583,9 @@ class DictationAccessibilityService : AccessibilityService() {
             }
             iconSuppressed = false
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (forceFresh && focused != null) {
+                try { focused.refresh() } catch (_: Exception) {}
+            }
             val editable = focused?.takeIf { it.isEditable }
             if (editable == null) {
                 notifyFocusLost()
@@ -1340,7 +1594,10 @@ class DictationAccessibilityService : AccessibilityService() {
                 root.getBoundsInScreen(windowBounds)
                 if (windowBounds.width() > 0 && windowBounds.height() > 0) {
                     focusedWindowBounds = windowBounds
+                } else if (forceFresh) {
+                    focusedWindowBounds = null
                 }
+                lastObservedKeyboardTop = currentKeyboardTop()
                 val bounds = Rect()
                 editable.getBoundsInScreen(bounds)
                 focusedFieldBounds = bounds
@@ -1353,7 +1610,7 @@ class DictationAccessibilityService : AccessibilityService() {
                 // 기준으로 잡으면 버튼이 바를 반쯤 덮어 마이크 아이콘을
                 // 가린다. v0.8.13 앵커는 이 바 영역의 상단을 세로
                 // 기준으로 쓰고, 가로는 화면 엣지 기준으로 따로 정한다.
-                val barResult = computeBarBounds(editable, bounds)
+                val barResult = computeBarBounds(editable, bounds, focusedWindowBounds)
                 focusedAnchorBounds = barResult.bounds
                 focusedAnchorClassName = barResult.nodeClassName
                 focusedAnchorIsBar = barResult.isBarContainer
@@ -1478,7 +1735,20 @@ class DictationAccessibilityService : AccessibilityService() {
     private fun currentScreenBounds(): Rect {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                windowManager?.currentWindowMetrics?.bounds?.let { return Rect(it) }
+                val wm = windowManager
+                val current = wm?.currentWindowMetrics?.bounds
+                val maxBounds = wm?.maximumWindowMetrics?.bounds
+                val picked = when {
+                    current != null && maxBounds != null ->
+                        if (maxBounds.width() > current.width() || maxBounds.height() > current.height())
+                            maxBounds
+                        else
+                            current
+                    current != null -> current
+                    maxBounds != null -> maxBounds
+                    else -> null
+                }
+                if (picked != null) return Rect(picked)
             } catch (e: Exception) {
                 Log.w(TAG, "현재 창 metrics 조회 실패 — displayMetrics로 폴백", e)
             }
@@ -1487,14 +1757,19 @@ class DictationAccessibilityService : AccessibilityService() {
         return Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
     }
 
-    private fun screenWidthPx(): Int = currentScreenBounds().width()
+    private fun screenWidthPx(): Int {
+        val anchor = focusedAnchorBounds ?: focusedFieldBounds
+        return AnchorMath.effectiveScreenWidth(
+            metricsWidth = currentScreenBounds().width(),
+            windowRight = focusedWindowBounds?.right,
+            anchorRight = anchor?.right
+        )
+    }
 
     private fun screenHeightPx(): Int = currentScreenBounds().height()
 
-    private fun clampButtonX(x: Int, viewWidth: Int): Int {
-        val maxX = (screenWidthPx() - viewWidth).coerceAtLeast(0)
-        return x.coerceIn(0, maxX)
-    }
+    private fun clampButtonX(x: Int, viewWidth: Int): Int =
+        AnchorMath.clampX(x, viewWidth, screenWidthPx())
 
     private fun clampButtonY(y: Int, viewHeight: Int): Int {
         val maxY = (screenHeightPx() - viewHeight).coerceAtLeast(0)
@@ -4560,20 +4835,46 @@ class DictationAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 // 창 구성이 바뀌면(키보드 표시/숨김 포함) 포커스 필드를
-                // 다시 읽는다 (v0.2.26). v0.8.13부터는 이 재평가가 아이콘
-                // 위치 재계산까지 맡는다 — 키보드 개폐는 입력 박스(바)
-                // 위치 변화로, 포커스가 없으면 분리 대기 앵커의 키보드
-                // 상단 기준으로 흡수된다. 종전의 키보드 회피 이동과
-                // 키보드 내림 시 숨김 게이트는 상대 앵커 사양으로 대체돼
-                // 제거했다. v0.8.17부터는 재평가를 즉시 실행하지 않고
-                // 짧게 디바운스한다 (설화씨 소스 검토 반영) — 키보드
-                // 개폐·창 전환 도중에는 bounds가 프레임마다 흔들려,
-                // 전환이 끝난 값으로 한 번만 다시 맞추는 쪽이 안정적
-                // 이다.
+                // 다시 읽는다 (v0.2.26). v0.9.4 (보드 82행 IME 상승 2단계 이동 회귀 수정):
+                // 키보드가 올라오는 동안에는 중간 content/click 재평가가 먼저 실행돼
+                // 절반쯤 올라간 위치로 1차 이동한 뒤 종료 후 2차 보정이 보였다.
+                // 전환이 감지되면 선행 content/click 예약을 취소하고, 키보드 상승 중에는
+                // 애니메이션 완료(약 250~350ms)를 덮는 IME_RISE_SETTLE_DEBOUNCE_MS로
+                // 미뤄 최종 위치로 한 번만 이동하게 합친다. 키보드 하강은 기존 150ms 유지.
+                val nowKbTop = currentKeyboardTop()
+                val prevKbTop = lastObservedKeyboardTop
+                val isImeRising =
+                    (prevKbTop == null && nowKbTop != null) ||
+                        (prevKbTop != null && nowKbTop != null && nowKbTop < prevKbTop)
+                val isImeDropping =
+                    (prevKbTop != null && nowKbTop == null) ||
+                        (prevKbTop != null && nowKbTop != null && nowKbTop > prevKbTop)
+                lastObservedKeyboardTop = nowKbTop
+                lastReevalTriggerSource = when {
+                    isImeRising -> "win_ime_rise"
+                    isImeDropping -> "win_ime_drop"
+                    else -> "win_change"
+                }
+                val debounceMs = if (isImeRising) {
+                    IME_RISE_SETTLE_DEBOUNCE_MS
+                } else {
+                    WINDOWS_CHANGED_DEBOUNCE_MS
+                }
+                idleHandler.removeCallbacks(contentReevalRunnable)
+                idleHandler.removeCallbacks(clickReevalRunnable)
                 idleHandler.removeCallbacks(windowsChangedReevalRunnable)
-                idleHandler.postDelayed(
-                    windowsChangedReevalRunnable, WINDOWS_CHANGED_DEBOUNCE_MS
-                )
+                // v0.9.8: 후속 TYPE_WINDOWS_CHANGED(prevKbTop=null, nowKbTop=null)에서
+                // 진행 중인 하강 정착 예약을 지우지 않도록 shouldCancelImeDropSettle()로 가드.
+                if (AnchorMath.shouldCancelImeDropSettle(isImeRising, isImeDropping)) {
+                    idleHandler.removeCallbacks(imeDropSettleRunnable1)
+                    idleHandler.removeCallbacks(imeDropSettleRunnable2)
+                }
+                windowsReevalPending = true
+                idleHandler.postDelayed(windowsChangedReevalRunnable, debounceMs)
+                if (isImeDropping) {
+                    idleHandler.postDelayed(imeDropSettleRunnable1, IME_DROP_SETTLE_DEBOUNCE_MS)
+                    idleHandler.postDelayed(imeDropSettleRunnable2, IME_DROP_SETTLE_FINAL_MS)
+                }
             }
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
                 // 새로 포커스된 노드가 편집 가능 필드가 아니면 포커스가
@@ -4594,23 +4895,27 @@ class DictationAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 // 포커스 유지 중 필드가 움직이는 경우(스크롤·레이아웃
-                // 변화)를 잡는다 (v0.2.27). 이벤트가 연속될 수 있어
-                // 재평가를 하나로 합쳐 미룬다 — 변화가 멎은 뒤의 최종
-                // 위치로 앵커가 맞춰진다.
+                // 변화)를 잡는다 (v0.2.27). 창/키보드 전환 디바운스가
+                // 이미 대기 중이면(v0.9.4) 조기 100ms 재평가로 중간 위치에
+                // 점프하지 않도록 대기 중인 창 재평가로 합친다.
+                if (windowsReevalPending) {
+                    idleHandler.removeCallbacks(contentReevalRunnable)
+                    return
+                }
                 idleHandler.removeCallbacks(contentReevalRunnable)
                 idleHandler.postDelayed(
                     contentReevalRunnable, FOCUS_REEVAL_AFTER_CONTENT_MS
                 )
             }
-            AccessibilityEvent.TYPE_VIEW_CLICKED ->
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
                 // 입력창 밖을 탭한 경우를 잡기 위해, 짧은 지연 뒤 포커스를
-                // 재평가한다 (v0.2.27). 탭한 곳이 입력창이면 지연 뒤에는
-                // 새 포커스가 자리 잡아 있어 같은 재평가로 처리된다.
-                // 재평가는 멱등이라(같은 키 재통보는 상태 기계가 무시)
-                // 클릭이 겹쳐 여러 번 걸려도 무해하다.
+                // 재평가한다 (v0.2.27). v0.9.4부터 추적 가능한 Runnable을 써서
+                // 창/키보드 전환이 시작되면 취소·합병하고 onDestroy에서 정리한다.
+                idleHandler.removeCallbacks(clickReevalRunnable)
                 idleHandler.postDelayed(
-                    { refreshFocusedField() }, FOCUS_REEVAL_AFTER_CLICK_MS
+                    clickReevalRunnable, FOCUS_REEVAL_AFTER_CLICK_MS
                 )
+            }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ->
                 // 이벤트 객체는 콜백이 끝나면 회수되므로 동기 처리한다.
                 handleTextChanged(event)
@@ -4626,11 +4931,41 @@ class DictationAccessibilityService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 폴드 접힘/펼침, 화면 회전, 분할화면 크기 변경 시 구형 보정 캐시와
+        // 레이아웃 키를 비우고 즉시 재앵커를 예약한다 (v0.9.1, 보드 82행).
+        lastCorrectedSignature = null
+        lastCorrectedY = null
+        lastAppliedLayoutKey = null
+        if (!overlayAttached || !::floatingView.isInitialized) return
+        Log.i(
+            TAG,
+            "화면 구성 변경 감지: screen=${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp " +
+                "orient=${newConfig.orientation} — 재앵커 예약"
+        )
+        focusedWindowBounds = null
+        lastReevalTriggerSource = "config"
+        idleHandler.removeCallbacks(contentReevalRunnable)
+        idleHandler.removeCallbacks(clickReevalRunnable)
+        idleHandler.removeCallbacks(windowsChangedReevalRunnable)
+        idleHandler.removeCallbacks(imeDropSettleRunnable1)
+        idleHandler.removeCallbacks(imeDropSettleRunnable2)
+        windowsReevalPending = true
+        idleHandler.postDelayed(windowsChangedReevalRunnable, WINDOWS_CHANGED_DEBOUNCE_MS)
+    }
+
     override fun onDestroy() {
         if (liveInstance === this) liveInstance = null
         super.onDestroy()
         disarmPrepTimeout()
         focusLink.reset()
+        idleHandler.removeCallbacks(windowsChangedReevalRunnable)
+        idleHandler.removeCallbacks(imeDropSettleRunnable1)
+        idleHandler.removeCallbacks(imeDropSettleRunnable2)
+        idleHandler.removeCallbacks(contentReevalRunnable)
+        idleHandler.removeCallbacks(clickReevalRunnable)
+        windowsReevalPending = false
         idleHandler.removeCallbacks(longPressCancelRunnable)
         startCueTimeoutRunnable?.let { idleHandler.removeCallbacks(it) }
         startCueTimeoutRunnable = null
@@ -4760,6 +5095,17 @@ class DictationAccessibilityService : AccessibilityService() {
          */
         private const val WINDOWS_CHANGED_DEBOUNCE_MS = 150L
 
+        /**
+         * 키보드(IME) 상승 애니메이션 중 조기 이동·2단계 점프를 막기 위한
+         * 정착 디바운스 (v0.9.4, 보드 82행). Fold6/One UI 기준 IME 상승
+         * 애니메이션(~250~350ms)이 끝난 뒤 1회만 최종 위치로 이동시킨다.
+         */
+        private const val IME_RISE_SETTLE_DEBOUNCE_MS = 320L
+        /** 키보드 하강 애니메이션 종료 후 1차·2차 최종 하단 캡슐 bounds 재확정 지연 (v0.9.8). */
+        private const val IME_DROP_SETTLE_DEBOUNCE_MS = 320L
+        private const val IME_DROP_SETTLE_FINAL_MS = 550L
+        private const val MAX_ANCHOR_TRACE_LINES = AnchorDiagnosticsLog.MAX_ANCHOR_TRACE_LINES
+
         // v0.8.13 입력 박스 기준 상대 앵커 상수 (2026-12-23 재원씨 확정
         // 사양): 버튼 아래쪽 끝은 입력 박스 상단에서 5~10px 위, 가로는
         // 화면 엣지에서 일정 간격 안쪽. 종전 앵커 상수들(필드 gap·창
@@ -4768,7 +5114,7 @@ class DictationAccessibilityService : AccessibilityService() {
         private const val EDGE_MARGIN_DP = 8
 
         /** 대기 아이콘의 투명도 (v0.8.13) — 대기 중에는 흐릿하게, 활성·녹음·전사 중에는 1.0. */
-        private const val WAITING_ICON_ALPHA = 0.45f
+        private const val WAITING_ICON_ALPHA = 0.80f
         private const val ACTIVE_ICON_ALPHA = 1.0f
 
         /**
@@ -4777,7 +5123,7 @@ class DictationAccessibilityService : AccessibilityService() {
          * 밝은·어두운 배경 양쪽에서 읽힌다. v0.8.15까지의 흰색 틴트는
          * 흰 배경 앱(페이스북 등)에서 링과 함께 거의 보이지 않았다.
          */
-        private const val WAITING_GLYPH_COLOR = 0xFF263238.toInt()
+        private const val WAITING_GLYPH_COLOR = 0xFFFFFFFF.toInt()
 
         /** 실측 보정의 허용 오차 (px) — 이보다 클 때만 보정한다 (v0.8.16, 초과 판정은 v0.8.17). */
         private const val ANCHOR_CORRECTION_TOLERANCE_PX = 2
