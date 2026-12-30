@@ -43,7 +43,7 @@ The macOS app lives in the menu bar: press a global shortcut anywhere, speak, an
 4. **Grant the permissions the app asks for** (microphone; on Android, the accessibility service that shows the floating button and pastes the result).
 5. **Dictate.** Tap into any text field, start recording, speak, and send.
 
-For the full step-by-step walkthrough, see the [server setup guide on organist.kr](https://organist.kr/malgeul/server-setup-ko.html) (in Korean) or the [guide in this repository](docs/server-setup.md).
+For the full step-by-step walkthrough, see the [server setup guide on organist.kr](https://organist.kr/malgeul/server-setup.html) or the [guide in this repository](docs/server-setup.md).
 
 ## Download
 
