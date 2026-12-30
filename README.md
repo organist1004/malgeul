@@ -39,7 +39,7 @@ The macOS app lives in the menu bar: press a global shortcut anywhere, speak, an
 
 1. **Connect both devices with Tailscale.** Install Tailscale on the device and on the server computer, and sign in with the same account on both.
 2. **Install the server.** Download the server install script (`install_malgeul_server.sh`) from the [Releases page](https://github.com/organist1004/malgeul/releases) and run it on the server computer. It checks the prerequisites, lets you pick a transcription model, downloads and verifies the model, registers the server to start automatically at login, and finishes with a self-test that prints your server address.
-3. **Enter the server address in the app.** One address is all the app asks for — the host alone is enough (your computer's Tailscale address `100.x.x.x` or its MagicDNS name `*.ts.net`); the app uses port 8000 by default. Only tailnet addresses are accepted, by design, so your voice can never be sent to a random internet server by mistake.
+3. **Enter the server address in the app.** Enter your Mac's Tailscale IP (`100.x.x.x`) or MagicDNS name (`your-mac.tail-xxxx.ts.net`). The app accepts a bare host, `host:port`, `http://host:8000`, or the full URL printed by the install script ending in `/api/v1/transcribe`. If you omit http:// or the port on HTTP, Malgeul automatically uses http:// and port 8000 (and strips `/api/v1/transcribe`, `/api/v1/health`, `/api/v1`, or `/api`). Only Tailscale addresses (`100.64.0.0/10` or `*.ts.net`) are accepted by default.
 4. **Grant the permissions the app asks for** (microphone; on Android, the accessibility service that shows the floating button and pastes the result).
 5. **Dictate.** Tap into any text field, start recording, speak, and send.
 
