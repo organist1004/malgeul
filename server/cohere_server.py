@@ -7,26 +7,22 @@ Binds 127.0.0.1:8003 and exposes a whisper-server-shaped endpoint:
   GET  /           -> 200 (the wrapper's readiness probe)
 
 The model loads once at startup and stays resident. The wrapper starts
-this service on demand through its LaunchAgent and unloads it after an
-idle period, the same pattern as the Regular whisper-server: the
-selected model stays loaded while it is the selected one and only
-becomes eligible for unload after the selection changes.
+this service on demand through its LaunchAgent (com.sulhee.cohere-server)
+and unloads it after an idle period, the same pattern as the Regular
+whisper-server: the selected model stays loaded and is only swapped when
+the selection changes.
 
 Transcription uses transcript_mode="clean", the model card's dictation
 mode (fillers and repetitions removed). Language: an explicit request
-language wins; otherwise the model auto-detects. Auto-detection emits
-no language label, so the response language is the request language or
-a script-based guess (Hangul -> ko, otherwise en).
+language wins; otherwise the model auto-detects. Auto-detection emits no
+language label, so the response language is the request language or a
+script-based guess (Hangul -> ko, otherwise en) -- the wrapper's language
+guard only accepts ko/en and re-asks with a forced language when it sees
+anything else, and this service honours a forced language field.
 
 The Whisper "prompt" hint field is accepted and ignored: Cohere
-Transcribe has no prompt input.
-
-Runs on the dedicated Cohere virtualenv the install script creates
-(torch + transformers + soundfile/soxr, which transformers' audio
-loading needs to decode and resample the WAV). The model directory comes from the
-MALGEUL_COHERE_MODEL_DIR environment variable when set, and otherwise
-defaults to the "models/cohere-transcribe-2.0" folder next to this
-file's install location.
+Transcribe has no prompt input. The wrapper's post-transcription text
+corrections still apply on the wrapper side.
 """
 import json
 import os

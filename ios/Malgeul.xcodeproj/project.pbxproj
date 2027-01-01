@@ -1,0 +1,674 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		14648753238EE9AEEFB62E85 /* MalgeulApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463593832814985DAE9708D4 /* MalgeulApp.swift */; };
+		3635AB9826B3B826689368F3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48FD405FECDA2AB2DDC110B6 /* ContentView.swift */; };
+		54DF16C4BD314A46096BE856 /* BrandTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10437E61EEF77F97CC0E80F /* BrandTheme.swift */; };
+		02FE7395A3A30927005CED23 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0B4F199DDDDE3B028309F4 /* L10n.swift */; };
+		10AFFC0FD0EC3DDED4C9F06F /* TranscriptionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7670479F4292A7016569CECC /* TranscriptionModel.swift */; };
+		9AEFC907C570D109EE0944C0 /* AudioFormatOption.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F3AA5D255AFA735F56B165 /* AudioFormatOption.swift */; };
+		A35DB9C803CEE16B14460395 /* TranscriptionRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF731D04B2C61F1A39E27F3 /* TranscriptionRecord.swift */; };
+		6D7B6D7052ED6A38E66CC579 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B7B24F158A65433FD340F0 /* AppSettings.swift */; };
+		1998784A74193A20617E746D /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06691E2B38D998AD2BC1772 /* KeychainHelper.swift */; };
+		241916E62DAEF6691F79ED60 /* TranscriptionAPIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA16C07902C13D822AD2E60 /* TranscriptionAPIConfig.swift */; };
+		C8D9D277FA5E5758D6EC5183 /* TranscriptionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F8779B5984F71D2246B1D8 /* TranscriptionClient.swift */; };
+		286778810F5D53CCB2E40393 /* AudioRecorderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D1DE7AC8C18B77D41E9B46 /* AudioRecorderService.swift */; };
+		F66AEA0F1D38F56A42C88B62 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C1EFD71A4A4442F7C6896C /* HistoryStore.swift */; };
+		B11111112222333344440001 /* ServerUrlPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440001 /* ServerUrlPolicy.swift */; };
+		B11111112222333344440002 /* DiagnosticsLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440002 /* DiagnosticsLogStore.swift */; };
+		B11111112222333344440003 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440003 /* UpdateChecker.swift */; };
+		B11111112222333344440004 /* UpdateBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440004 /* UpdateBannerView.swift */; };
+		B11111112222333344440005 /* LogSendSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440005 /* LogSendSheet.swift */; };
+		B11111112222333344440006 /* SharedDictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440006 /* SharedDictationBridge.swift */; };
+		B11111112222333344440007 /* MalgeulAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440007 /* MalgeulAppIntents.swift */; };
+		B11111112222333344440008 /* PasteboardHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440009 /* PasteboardHelper.swift */; };
+		B33333332222333344440001 /* SharedDictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440006 /* SharedDictationBridge.swift */; };
+		B33333332222333344440002 /* MalgeulDictationControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A33333332222333344440001 /* MalgeulDictationControl.swift */; };
+		B33333332222333344440003 /* MalgeulControlsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A33333332222333344440002 /* MalgeulControlsBundle.swift */; };
+		B33333332222333344440004 /* MalgeulControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A33333332222333344440005 /* MalgeulControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B22222222222333344440001 /* SharedDictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111112222333344440006 /* SharedDictationBridge.swift */; };
+		B22222222222333344440002 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22222222222333344440001 /* KeyboardViewController.swift */; };
+		B22222222222333344440003 /* MalgeulKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A22222222222333344440004 /* MalgeulKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		47A4CC9FAC4AEC078704F284 /* StatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF319F41549999A17CBF5092 /* StatusBadge.swift */; };
+		CC6FD50B3C98257A52A360E8 /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95C4A6E8B5F8AA034D02115E /* WaveformView.swift */; };
+		97ECD497AFEFD150DF2F48F3 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3123C3B0D76B0CF4B160104E /* ShareSheet.swift */; };
+		4158A03D96D024BAA1422AA0 /* DictationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F86D06BDC03A27665C1FA9 /* DictationView.swift */; };
+		6BBE7C9778475DECC38A83AB /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA58FB7762940959B53CD33F /* HistoryView.swift */; };
+		71044621ACEAAAD50C602508 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C7814EC903E675CB9117E0 /* SettingsView.swift */; };
+		C71767F63CFB08579ADD5206 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 43D5234F60C1355E45B15BBB /* Assets.xcassets */; };
+		719A2141BB0E0BF1E7D9E9B7 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0F2A5644094C62E6A21B703F /* Localizable.strings */; };
+		5C280D6A2AB52CFFFAA2B1EA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = EB22674BA030E2FD98259E2E /* InfoPlist.strings */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D22222222222333344440001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CDDCADE551202E2A17EA4F9A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C22222222222333344440001;
+			remoteInfo = MalgeulKeyboard;
+		};
+		D33333332222333344440001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CDDCADE551202E2A17EA4F9A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C33333332222333344440011;
+			remoteInfo = MalgeulControls;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E22222222222333344440001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B22222222222333344440003 /* MalgeulKeyboard.appex in Embed Foundation Extensions */,
+				B33333332222333344440004 /* MalgeulControls.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		463593832814985DAE9708D4 /* MalgeulApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MalgeulApp.swift; path = Malgeul/App/MalgeulApp.swift; sourceTree = "<group>"; };
+		48FD405FECDA2AB2DDC110B6 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ContentView.swift; path = Malgeul/App/ContentView.swift; sourceTree = "<group>"; };
+		E10437E61EEF77F97CC0E80F /* BrandTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrandTheme.swift; path = Malgeul/Theme/BrandTheme.swift; sourceTree = "<group>"; };
+		BF0B4F199DDDDE3B028309F4 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = L10n.swift; path = Malgeul/Theme/L10n.swift; sourceTree = "<group>"; };
+		7670479F4292A7016569CECC /* TranscriptionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TranscriptionModel.swift; path = Malgeul/Models/TranscriptionModel.swift; sourceTree = "<group>"; };
+		F1F3AA5D255AFA735F56B165 /* AudioFormatOption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AudioFormatOption.swift; path = Malgeul/Models/AudioFormatOption.swift; sourceTree = "<group>"; };
+		3CF731D04B2C61F1A39E27F3 /* TranscriptionRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TranscriptionRecord.swift; path = Malgeul/Models/TranscriptionRecord.swift; sourceTree = "<group>"; };
+		02B7B24F158A65433FD340F0 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSettings.swift; path = Malgeul/Models/AppSettings.swift; sourceTree = "<group>"; };
+		C06691E2B38D998AD2BC1772 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KeychainHelper.swift; path = Malgeul/Services/KeychainHelper.swift; sourceTree = "<group>"; };
+		0BA16C07902C13D822AD2E60 /* TranscriptionAPIConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TranscriptionAPIConfig.swift; path = Malgeul/Services/TranscriptionAPIConfig.swift; sourceTree = "<group>"; };
+		C5F8779B5984F71D2246B1D8 /* TranscriptionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TranscriptionClient.swift; path = Malgeul/Services/TranscriptionClient.swift; sourceTree = "<group>"; };
+		F0D1DE7AC8C18B77D41E9B46 /* AudioRecorderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AudioRecorderService.swift; path = Malgeul/Services/AudioRecorderService.swift; sourceTree = "<group>"; };
+		F4C1EFD71A4A4442F7C6896C /* HistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HistoryStore.swift; path = Malgeul/Services/HistoryStore.swift; sourceTree = "<group>"; };
+		A11111112222333344440001 /* ServerUrlPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ServerUrlPolicy.swift; path = Malgeul/Services/ServerUrlPolicy.swift; sourceTree = "<group>"; };
+		A11111112222333344440002 /* DiagnosticsLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DiagnosticsLogStore.swift; path = Malgeul/Services/DiagnosticsLogStore.swift; sourceTree = "<group>"; };
+		A11111112222333344440003 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UpdateChecker.swift; path = Malgeul/Services/UpdateChecker.swift; sourceTree = "<group>"; };
+		A11111112222333344440004 /* UpdateBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UpdateBannerView.swift; path = Malgeul/Views/Components/UpdateBannerView.swift; sourceTree = "<group>"; };
+		A11111112222333344440005 /* LogSendSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LogSendSheet.swift; path = Malgeul/Views/Components/LogSendSheet.swift; sourceTree = "<group>"; };
+		A11111112222333344440006 /* SharedDictationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SharedDictationBridge.swift; path = Malgeul/Services/SharedDictationBridge.swift; sourceTree = "<group>"; };
+		A11111112222333344440007 /* MalgeulAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MalgeulAppIntents.swift; path = Malgeul/Intents/MalgeulAppIntents.swift; sourceTree = "<group>"; };
+		A11111112222333344440009 /* PasteboardHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PasteboardHelper.swift; path = Malgeul/Services/PasteboardHelper.swift; sourceTree = "<group>"; };
+		A11111112222333344440008 /* Malgeul.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = Malgeul.entitlements; path = Malgeul/Malgeul.entitlements; sourceTree = "<group>"; };
+		A22222222222333344440001 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KeyboardViewController.swift; path = MalgeulKeyboard/KeyboardViewController.swift; sourceTree = "<group>"; };
+		A22222222222333344440002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = MalgeulKeyboard/Info.plist; sourceTree = "<group>"; };
+		A22222222222333344440003 /* MalgeulKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = MalgeulKeyboard.entitlements; path = MalgeulKeyboard/MalgeulKeyboard.entitlements; sourceTree = "<group>"; };
+		A22222222222333344440004 /* MalgeulKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MalgeulKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A33333332222333344440001 /* MalgeulDictationControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MalgeulDictationControl.swift; path = MalgeulControls/MalgeulDictationControl.swift; sourceTree = "<group>"; };
+		A33333332222333344440002 /* MalgeulControlsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MalgeulControlsBundle.swift; path = MalgeulControls/MalgeulControlsBundle.swift; sourceTree = "<group>"; };
+		A33333332222333344440003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = MalgeulControls/Info.plist; sourceTree = "<group>"; };
+		A33333332222333344440004 /* MalgeulControls.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = MalgeulControls.entitlements; path = MalgeulControls/MalgeulControls.entitlements; sourceTree = "<group>"; };
+		A33333332222333344440005 /* MalgeulControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MalgeulControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF319F41549999A17CBF5092 /* StatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StatusBadge.swift; path = Malgeul/Views/Components/StatusBadge.swift; sourceTree = "<group>"; };
+		95C4A6E8B5F8AA034D02115E /* WaveformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WaveformView.swift; path = Malgeul/Views/Components/WaveformView.swift; sourceTree = "<group>"; };
+		3123C3B0D76B0CF4B160104E /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShareSheet.swift; path = Malgeul/Views/Components/ShareSheet.swift; sourceTree = "<group>"; };
+		C5F86D06BDC03A27665C1FA9 /* DictationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DictationView.swift; path = Malgeul/Views/DictationView.swift; sourceTree = "<group>"; };
+		DA58FB7762940959B53CD33F /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HistoryView.swift; path = Malgeul/Views/HistoryView.swift; sourceTree = "<group>"; };
+		A6C7814EC903E675CB9117E0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsView.swift; path = Malgeul/Views/SettingsView.swift; sourceTree = "<group>"; };
+		8B2DABBD8D248C0F4C248C41 /* Malgeul.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Malgeul.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0022522074A8F62F590870FB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Malgeul/Info.plist; sourceTree = "<group>"; };
+		43D5234F60C1355E45B15BBB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = Malgeul/Resources/Assets.xcassets; sourceTree = "<group>"; };
+		069E96541BAF9C8D10DC3142 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Malgeul/Resources/en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		DA70F6F590F1DEE816585CC9 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = Malgeul/Resources/ko.lproj/Localizable.strings; sourceTree = "<group>"; };
+		001D49CAC06BF3A7D97CD555 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Malgeul/Resources/en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		310CAA0913A8E22560E1FAD6 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = Malgeul/Resources/ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9D0C7678B4E3378CEA6FAE86 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F22222222222333344440001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F33333332222333344440001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		150D40992CF59B79116E6AD4 = {
+			isa = PBXGroup;
+			children = (
+				026EE85E2A4495665A55E04D /* Malgeul */,
+				C33333332222333344440001 /* MalgeulKeyboard */,
+				C44444442222333344440001 /* MalgeulControls */,
+				5908596C640D256FEFBA751D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		026EE85E2A4495665A55E04D /* Malgeul */ = {
+			isa = PBXGroup;
+			children = (
+				463593832814985DAE9708D4 /* MalgeulApp.swift */,
+				48FD405FECDA2AB2DDC110B6 /* ContentView.swift */,
+				E10437E61EEF77F97CC0E80F /* BrandTheme.swift */,
+				BF0B4F199DDDDE3B028309F4 /* L10n.swift */,
+				7670479F4292A7016569CECC /* TranscriptionModel.swift */,
+				F1F3AA5D255AFA735F56B165 /* AudioFormatOption.swift */,
+				3CF731D04B2C61F1A39E27F3 /* TranscriptionRecord.swift */,
+				02B7B24F158A65433FD340F0 /* AppSettings.swift */,
+				C06691E2B38D998AD2BC1772 /* KeychainHelper.swift */,
+				0BA16C07902C13D822AD2E60 /* TranscriptionAPIConfig.swift */,
+				C5F8779B5984F71D2246B1D8 /* TranscriptionClient.swift */,
+				F0D1DE7AC8C18B77D41E9B46 /* AudioRecorderService.swift */,
+				F4C1EFD71A4A4442F7C6896C /* HistoryStore.swift */,
+				A11111112222333344440001 /* ServerUrlPolicy.swift */,
+				A11111112222333344440002 /* DiagnosticsLogStore.swift */,
+				A11111112222333344440003 /* UpdateChecker.swift */,
+				A11111112222333344440004 /* UpdateBannerView.swift */,
+				A11111112222333344440005 /* LogSendSheet.swift */,
+				A11111112222333344440006 /* SharedDictationBridge.swift */,
+				A11111112222333344440007 /* MalgeulAppIntents.swift */,
+				A11111112222333344440009 /* PasteboardHelper.swift */,
+				A11111112222333344440008 /* Malgeul.entitlements */,
+				DF319F41549999A17CBF5092 /* StatusBadge.swift */,
+				95C4A6E8B5F8AA034D02115E /* WaveformView.swift */,
+				3123C3B0D76B0CF4B160104E /* ShareSheet.swift */,
+				C5F86D06BDC03A27665C1FA9 /* DictationView.swift */,
+				DA58FB7762940959B53CD33F /* HistoryView.swift */,
+				A6C7814EC903E675CB9117E0 /* SettingsView.swift */,
+				0022522074A8F62F590870FB /* Info.plist */,
+				43D5234F60C1355E45B15BBB /* Assets.xcassets */,
+				0F2A5644094C62E6A21B703F /* Localizable.strings */,
+				EB22674BA030E2FD98259E2E /* InfoPlist.strings */,
+			);
+			name = Malgeul;
+			sourceTree = "<group>";
+		};
+		C33333332222333344440001 /* MalgeulKeyboard */ = {
+			isa = PBXGroup;
+			children = (
+				A22222222222333344440001 /* KeyboardViewController.swift */,
+				A22222222222333344440002 /* Info.plist */,
+				A22222222222333344440003 /* MalgeulKeyboard.entitlements */,
+			);
+			name = MalgeulKeyboard;
+			sourceTree = "<group>";
+		};
+		C44444442222333344440001 /* MalgeulControls */ = {
+			isa = PBXGroup;
+			children = (
+				A33333332222333344440001 /* MalgeulDictationControl.swift */,
+				A33333332222333344440002 /* MalgeulControlsBundle.swift */,
+				A33333332222333344440003 /* Info.plist */,
+				A33333332222333344440004 /* MalgeulControls.entitlements */,
+			);
+			name = MalgeulControls;
+			sourceTree = "<group>";
+		};
+		5908596C640D256FEFBA751D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8B2DABBD8D248C0F4C248C41 /* Malgeul.app */,
+				A22222222222333344440004 /* MalgeulKeyboard.appex */,
+				A33333332222333344440005 /* MalgeulControls.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		087EDC1A4A47D48A7E3B36CF /* Malgeul */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9572EE1505FF7910FB6242FD /* Build configuration list for PBXNativeTarget "Malgeul" */;
+			buildPhases = (
+				0F8103B45A569A05DCFB0544 /* Sources */,
+				9D0C7678B4E3378CEA6FAE86 /* Frameworks */,
+				85CCF5A471F73D7464D36A48 /* Resources */,
+				E22222222222333344440001 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D22222222222333344440002 /* PBXTargetDependency */,
+				D33333332222333344440002 /* PBXTargetDependency */,
+			);
+			name = Malgeul;
+			productName = Malgeul;
+			productReference = 8B2DABBD8D248C0F4C248C41 /* Malgeul.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C22222222222333344440001 /* MalgeulKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C22222222222333344440004 /* Build configuration list for PBXNativeTarget "MalgeulKeyboard" */;
+			buildPhases = (
+				C22222222222333344440002 /* Sources */,
+				F22222222222333344440001 /* Frameworks */,
+				C22222222222333344440003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MalgeulKeyboard;
+			productName = MalgeulKeyboard;
+			productReference = A22222222222333344440004 /* MalgeulKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C33333332222333344440011 /* MalgeulControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C33333332222333344440014 /* Build configuration list for PBXNativeTarget "MalgeulControls" */;
+			buildPhases = (
+				C33333332222333344440012 /* Sources */,
+				F33333332222333344440001 /* Frameworks */,
+				C33333332222333344440013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MalgeulControls;
+			productName = MalgeulControls;
+			productReference = A33333332222333344440005 /* MalgeulControls.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		CDDCADE551202E2A17EA4F9A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1540;
+				LastUpgradeCheck = 1540;
+			};
+			buildConfigurationList = 3F7B60D314EAC372E943E399 /* Build configuration list for PBXProject "Malgeul" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ko,
+				Base,
+			);
+			mainGroup = 150D40992CF59B79116E6AD4;
+			productRefGroup = 5908596C640D256FEFBA751D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				087EDC1A4A47D48A7E3B36CF /* Malgeul */,
+				C22222222222333344440001 /* MalgeulKeyboard */,
+				C33333332222333344440011 /* MalgeulControls */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		85CCF5A471F73D7464D36A48 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C71767F63CFB08579ADD5206 /* Assets.xcassets in Resources */,
+				719A2141BB0E0BF1E7D9E9B7 /* Localizable.strings in Resources */,
+				5C280D6A2AB52CFFFAA2B1EA /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C22222222222333344440003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C33333332222333344440013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0F8103B45A569A05DCFB0544 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				14648753238EE9AEEFB62E85 /* MalgeulApp.swift in Sources */,
+				3635AB9826B3B826689368F3 /* ContentView.swift in Sources */,
+				54DF16C4BD314A46096BE856 /* BrandTheme.swift in Sources */,
+				02FE7395A3A30927005CED23 /* L10n.swift in Sources */,
+				10AFFC0FD0EC3DDED4C9F06F /* TranscriptionModel.swift in Sources */,
+				9AEFC907C570D109EE0944C0 /* AudioFormatOption.swift in Sources */,
+				A35DB9C803CEE16B14460395 /* TranscriptionRecord.swift in Sources */,
+				6D7B6D7052ED6A38E66CC579 /* AppSettings.swift in Sources */,
+				1998784A74193A20617E746D /* KeychainHelper.swift in Sources */,
+				241916E62DAEF6691F79ED60 /* TranscriptionAPIConfig.swift in Sources */,
+				C8D9D277FA5E5758D6EC5183 /* TranscriptionClient.swift in Sources */,
+				286778810F5D53CCB2E40393 /* AudioRecorderService.swift in Sources */,
+				F66AEA0F1D38F56A42C88B62 /* HistoryStore.swift in Sources */,
+				B11111112222333344440001 /* ServerUrlPolicy.swift in Sources */,
+				B11111112222333344440002 /* DiagnosticsLogStore.swift in Sources */,
+				B11111112222333344440003 /* UpdateChecker.swift in Sources */,
+				B11111112222333344440004 /* UpdateBannerView.swift in Sources */,
+				B11111112222333344440005 /* LogSendSheet.swift in Sources */,
+				B11111112222333344440006 /* SharedDictationBridge.swift in Sources */,
+				B11111112222333344440007 /* MalgeulAppIntents.swift in Sources */,
+				B11111112222333344440008 /* PasteboardHelper.swift in Sources */,
+				47A4CC9FAC4AEC078704F284 /* StatusBadge.swift in Sources */,
+				CC6FD50B3C98257A52A360E8 /* WaveformView.swift in Sources */,
+				97ECD497AFEFD150DF2F48F3 /* ShareSheet.swift in Sources */,
+				4158A03D96D024BAA1422AA0 /* DictationView.swift in Sources */,
+				6BBE7C9778475DECC38A83AB /* HistoryView.swift in Sources */,
+				71044621ACEAAAD50C602508 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C22222222222333344440002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B22222222222333344440001 /* SharedDictationBridge.swift in Sources */,
+				B22222222222333344440002 /* KeyboardViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C33333332222333344440012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B33333332222333344440001 /* SharedDictationBridge.swift in Sources */,
+				B33333332222333344440002 /* MalgeulDictationControl.swift in Sources */,
+				B33333332222333344440003 /* MalgeulControlsBundle.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D22222222222333344440002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C22222222222333344440001 /* MalgeulKeyboard */;
+			targetProxy = D22222222222333344440001 /* PBXContainerItemProxy */;
+		};
+		D33333332222333344440002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C33333332222333344440011 /* MalgeulControls */;
+			targetProxy = D33333332222333344440001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		0F2A5644094C62E6A21B703F /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				069E96541BAF9C8D10DC3142 /* en */,
+				DA70F6F590F1DEE816585CC9 /* ko */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		EB22674BA030E2FD98259E2E /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				001D49CAC06BF3A7D97CD555 /* en */,
+				310CAA0913A8E22560E1FAD6 /* ko */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		E1CEAC0CCE12F372DFD1AA54 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0276EA78AE2E29A049C6A599 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E9FDB9B1EC2C12EA1CA18661 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Malgeul/Malgeul.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Malgeul/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F8C248D5FEDA731C166045F0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Malgeul/Malgeul.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Malgeul/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C22222222222333344440005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MalgeulKeyboard/MalgeulKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MalgeulKeyboard/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C22222222222333344440006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MalgeulKeyboard/MalgeulKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MalgeulKeyboard/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C33333332222333344440015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MalgeulControls/MalgeulControls.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MalgeulControls/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C33333332222333344440016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MalgeulControls/MalgeulControls.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MalgeulControls/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sulhee.malgeul.controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3F7B60D314EAC372E943E399 /* Build configuration list for PBXProject "Malgeul" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E1CEAC0CCE12F372DFD1AA54 /* Debug */,
+				0276EA78AE2E29A049C6A599 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9572EE1505FF7910FB6242FD /* Build configuration list for PBXNativeTarget "Malgeul" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E9FDB9B1EC2C12EA1CA18661 /* Debug */,
+				F8C248D5FEDA731C166045F0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C22222222222333344440004 /* Build configuration list for PBXNativeTarget "MalgeulKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C22222222222333344440005 /* Debug */,
+				C22222222222333344440006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C33333332222333344440014 /* Build configuration list for PBXNativeTarget "MalgeulControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C33333332222333344440015 /* Debug */,
+				C33333332222333344440016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = CDDCADE551202E2A17EA4F9A /* Project object */;
+}

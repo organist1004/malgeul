@@ -8,6 +8,12 @@ Malgeul is a dictation front end plus a transcription server you run yourself. Y
 
 **Platforms:** Android · iOS · iPadOS · macOS
 
+**Downloads:**
+- **Server (macOS):** [`server/install_malgeul_server.sh`](server/install_malgeul_server.sh) — run it on the computer that will transcribe
+- **Android:** [v1.0.0 release](https://github.com/organist1004/malgeul/releases/tag/v1.0.0) (APK)
+- **iOS · iPadOS:** [v1.1.4 source release](https://github.com/organist1004/malgeul/releases/tag/v1.1.4-ios) — App Store release in preparation
+- **macOS:** [v1.0.0 release](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) (signed and notarized)
+
 ## How it works
 
 1. Start dictation in the app — on Android, a floating microphone button sits over the app you are typing in. Tap it once to start recording (it keeps recording after you lift your finger), and tap again to stop and send. While recording, a long press cancels without sending.
@@ -23,7 +29,7 @@ Your voice never leaves your own devices: app → your Tailscale network → you
 | --- | --- |
 | Android app | **Released** — v1.0.0 on the [Releases page](https://github.com/organist1004/malgeul/releases/latest) |
 | iOS · iPadOS app | App complete and verified on real devices — App Store release in preparation |
-| macOS app | Working build verified on a real machine — public release in preparation |
+| macOS app | **Released** — v1.0.0 on the [Releases page](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) |
 | Transcription server | Runs on macOS today — Windows and Linux versions are planned |
 
 The macOS app lives in the menu bar: press a global shortcut anywhere, speak, and the transcribed text is pasted at the cursor (with Accessibility permission; otherwise it is copied to the clipboard so you can paste it yourself).
@@ -49,7 +55,7 @@ For the full step-by-step walkthrough, see the [server setup guide on organist.k
 
 - **Android:** get the latest APK from the [Releases page](https://github.com/organist1004/malgeul/releases/latest). Malgeul is distributed directly through GitHub, not the Play Store. When you open the APK, Android may ask you to allow installs from that source, and Play Protect may show a warning because the app does not come from the Play Store. Check that you downloaded it from the official Releases page before installing.
 - **iOS · iPadOS:** App Store release in preparation.
-- **macOS:** public release in preparation.
+- **macOS:** get v1.0.0 from the [macOS release page](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) — signed with Developer ID and notarized. Apple Silicon, macOS 14 or later.
 
 ## Features
 

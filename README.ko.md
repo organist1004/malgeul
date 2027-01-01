@@ -8,6 +8,12 @@
 
 **플랫폼:** Android · iOS · iPadOS · macOS
 
+**다운로드:**
+- **서버 (macOS):** [`server/install_malgeul_server.sh`](server/install_malgeul_server.sh) — 전사를 맡을 컴퓨터에서 실행하세요
+- **Android:** [v1.0.0 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.0.0) (APK)
+- **iOS · iPadOS:** [v1.1.4 소스 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.1.4-ios) — 앱스토어 등록 준비 중
+- **macOS:** [v1.0.0 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) (서명·공증 완료)
+
 ## 동작 방식
 
 1. 앱에서 받아쓰기를 시작합니다 — Android에서는 입력 중인 앱 위에 마이크 버튼이 떠 있습니다. 버튼을 한 번 탭하면 녹음이 시작되고 손을 떼도 계속됩니다. 다시 탭하면 녹음이 끝나고 전송됩니다. (녹음 중 길게 누르면 전송 없이 취소됩니다.)
@@ -23,7 +29,7 @@
 | --- | --- |
 | Android 앱 | **정식 출시** — [Releases 페이지](https://github.com/organist1004/malgeul/releases/latest)의 v1.0.0 |
 | iOS · iPadOS 앱 | 앱 완성·실기기 검증 완료 — 앱스토어 등록 준비 중 |
-| macOS 앱 | 실기기 동작 확인된 빌드 있음 — 공개 릴리스 준비 중 |
+| macOS 앱 | **정식 출시** — [Releases 페이지](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos)의 v1.0.0 |
 | 전사 서버 | 현재 macOS에서 동작 — Windows·Linux 버전은 준비 중 |
 
 macOS 앱은 메뉴바에 상주합니다: 어디서든 전역 단축키를 눌러 말하면 전사된 텍스트가 커서 위치에 붙여 넣어집니다(손쉬운 사용 권한이 있을 때. 없으면 클립보드에 복사돼 직접 붙여 넣을 수 있습니다).
@@ -49,7 +55,7 @@ macOS 앱은 메뉴바에 상주합니다: 어디서든 전역 단축키를 눌�
 
 - **Android:** [Releases 페이지](https://github.com/organist1004/malgeul/releases/latest)에서 최신 APK를 받으세요. 말글은 Play 스토어가 아니라 GitHub에서 직접 배포됩니다. APK를 열면 "이 출처의 앱 설치 허용" 안내가 뜰 수 있고, Play 스토어에서 받은 앱이 아니라는 Play 프로텍트 경고가 표시될 수 있습니다. 공식 Releases 페이지에서 받은 파일인지 확인하고 설치하세요.
 - **iOS · iPadOS:** 앱스토어 등록 준비 중.
-- **macOS:** 공개 릴리스 준비 중.
+- **macOS:** [macOS 릴리스 페이지](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos)에서 v1.0.0을 받으세요 — Developer ID 서명·공증 완료. Apple Silicon, macOS 14 이상.
 
 ## 주요 기능
 

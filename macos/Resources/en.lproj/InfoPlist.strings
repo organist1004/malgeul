@@ -1,0 +1,4 @@
+CFBundleDisplayName = "Malgeul";
+CFBundleName = "Malgeul";
+NSMicrophoneUsageDescription = "Malgeul needs microphone access to record voice audio and send it to your configured transcription server.";
+NSLocalNetworkUsageDescription = "Malgeul connects to your private Tailscale or local transcription server over the network.";
