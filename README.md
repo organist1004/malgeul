@@ -8,11 +8,7 @@ Malgeul is a dictation front end plus a transcription server you run yourself. Y
 
 **Platforms:** Android · iOS · iPadOS · macOS
 
-**Downloads:**
-- **Server (macOS):** [`server/install_malgeul_server.sh`](server/install_malgeul_server.sh) — run it on the computer that will transcribe
-- **Android:** [v1.0.0 release](https://github.com/organist1004/malgeul/releases/tag/v1.0.0) (APK)
-- **iOS · iPadOS:** [v1.1.4 source release](https://github.com/organist1004/malgeul/releases/tag/v1.1.4-ios) — App Store release in preparation
-- **macOS:** [v1.0.0 release](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) (signed and notarized)
+**This repository:** the Android app. The other parts of Malgeul live in their own repositories — [Server](https://github.com/organist1004/malgeul-server) · [iOS · iPadOS](https://github.com/organist1004/malgeul-ios) · [macOS](https://github.com/organist1004/malgeul-macos).
 
 ## How it works
 
@@ -27,10 +23,10 @@ Your voice never leaves your own devices: app → your Tailscale network → you
 
 | Platform | Status |
 | --- | --- |
-| Android app | **Released** — v1.0.0 on the [Releases page](https://github.com/organist1004/malgeul/releases/latest) |
-| iOS · iPadOS app | App complete and verified on real devices — App Store release in preparation |
-| macOS app | **Released** — v1.0.0 on the [Releases page](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) |
-| Transcription server | Runs on macOS today — Windows and Linux versions are planned |
+| Android app | **Released** — v1.0.0 on the [Releases page](https://github.com/organist1004/malgeul/releases/latest) (this repository) |
+| iOS · iPadOS app | Source released — v1.1.4 in [malgeul-ios](https://github.com/organist1004/malgeul-ios); App Store release in preparation |
+| macOS app | **Released** — v1.0.0 in [malgeul-macos](https://github.com/organist1004/malgeul-macos), signed and notarized |
+| Transcription server | Source and installer in [malgeul-server](https://github.com/organist1004/malgeul-server) — runs on macOS today; Windows and Linux versions are planned |
 
 The macOS app lives in the menu bar: press a global shortcut anywhere, speak, and the transcribed text is pasted at the cursor (with Accessibility permission; otherwise it is copied to the clipboard so you can paste it yourself).
 
@@ -44,7 +40,7 @@ The macOS app lives in the menu bar: press a global shortcut anywhere, speak, an
 ## Quick start
 
 1. **Connect both devices with Tailscale.** Install Tailscale on the device and on the server computer, and sign in with the same account on both.
-2. **Install the server.** Download the server install script (`install_malgeul_server.sh`) from the [Releases page](https://github.com/organist1004/malgeul/releases) and run it on the server computer. It checks the prerequisites, lets you pick a transcription model, downloads and verifies the model, registers the server to start automatically at login, and finishes with a self-test that prints your server address.
+2. **Install the server.** Download the server install script (`install_malgeul_server.sh`) from the [malgeul-server repository](https://github.com/organist1004/malgeul-server) and run it on the server computer. It checks the prerequisites, lets you pick a transcription model, downloads and verifies the model, registers the server to start automatically at login, and finishes with a self-test that prints your server address.
 3. **Enter the server address in the app.** Enter your Mac's Tailscale IP (`100.x.x.x`) or MagicDNS name (`your-mac.tail-xxxx.ts.net`). The app accepts a bare host, `host:port`, `http://host:8000`, or the full URL printed by the install script ending in `/api/v1/transcribe`. If you omit http:// or the port on HTTP, Malgeul automatically uses http:// and port 8000 (and strips `/api/v1/transcribe`, `/api/v1/health`, `/api/v1`, or `/api`). Only Tailscale addresses (`100.64.0.0/10` or `*.ts.net`) are accepted by default.
 4. **Grant the permissions the app asks for** (microphone; on Android, the accessibility service that shows the floating button and pastes the result).
 5. **Dictate.** Tap into any text field, start recording, speak, and send.
@@ -54,8 +50,9 @@ For the full step-by-step walkthrough, see the [server setup guide on organist.k
 ## Download
 
 - **Android:** get the latest APK from the [Releases page](https://github.com/organist1004/malgeul/releases/latest). Malgeul is distributed directly through GitHub, not the Play Store. When you open the APK, Android may ask you to allow installs from that source, and Play Protect may show a warning because the app does not come from the Play Store. Check that you downloaded it from the official Releases page before installing.
-- **iOS · iPadOS:** App Store release in preparation.
-- **macOS:** get v1.0.0 from the [macOS release page](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) — signed with Developer ID and notarized. Apple Silicon, macOS 14 or later.
+- **iOS · iPadOS:** App Store release in preparation. Source code: [malgeul-ios](https://github.com/organist1004/malgeul-ios).
+- **macOS:** v1.0.0 from the [malgeul-macos releases](https://github.com/organist1004/malgeul-macos/releases/tag/v1.0.0-macos) — signed with Developer ID and notarized by Apple.
+- **Server:** [malgeul-server](https://github.com/organist1004/malgeul-server).
 
 ## Features
 

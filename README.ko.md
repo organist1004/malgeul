@@ -8,11 +8,7 @@
 
 **플랫폼:** Android · iOS · iPadOS · macOS
 
-**다운로드:**
-- **서버 (macOS):** [`server/install_malgeul_server.sh`](server/install_malgeul_server.sh) — 전사를 맡을 컴퓨터에서 실행하세요
-- **Android:** [v1.0.0 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.0.0) (APK)
-- **iOS · iPadOS:** [v1.1.4 소스 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.1.4-ios) — 앱스토어 등록 준비 중
-- **macOS:** [v1.0.0 릴리스](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos) (서명·공증 완료)
+**이 저장소:** Android 앱입니다. 말글의 나머지 구성은 각자 저장소에 있습니다 — [서버](https://github.com/organist1004/malgeul-server) · [iOS · iPadOS](https://github.com/organist1004/malgeul-ios) · [macOS](https://github.com/organist1004/malgeul-macos).
 
 ## 동작 방식
 
@@ -27,10 +23,10 @@
 
 | 플랫폼 | 상태 |
 | --- | --- |
-| Android 앱 | **정식 출시** — [Releases 페이지](https://github.com/organist1004/malgeul/releases/latest)의 v1.0.0 |
-| iOS · iPadOS 앱 | 앱 완성·실기기 검증 완료 — 앱스토어 등록 준비 중 |
-| macOS 앱 | **정식 출시** — [Releases 페이지](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos)의 v1.0.0 |
-| 전사 서버 | 현재 macOS에서 동작 — Windows·Linux 버전은 준비 중 |
+| Android 앱 | **정식 출시** — [Releases 페이지](https://github.com/organist1004/malgeul/releases/latest)의 v1.0.0 (이 저장소) |
+| iOS · iPadOS 앱 | 소스 공개 — [malgeul-ios](https://github.com/organist1004/malgeul-ios)의 v1.1.4; 앱스토어 등록 준비 중 |
+| macOS 앱 | **정식 출시** — [malgeul-macos](https://github.com/organist1004/malgeul-macos)의 v1.0.0, 서명·공증 완료 |
+| 전사 서버 | 소스와 인스톨러는 [malgeul-server](https://github.com/organist1004/malgeul-server) — 현재 macOS에서 동작; Windows·Linux 버전은 준비 중 |
 
 macOS 앱은 메뉴바에 상주합니다: 어디서든 전역 단축키를 눌러 말하면 전사된 텍스트가 커서 위치에 붙여 넣어집니다(손쉬운 사용 권한이 있을 때. 없으면 클립보드에 복사돼 직접 붙여 넣을 수 있습니다).
 
@@ -44,7 +40,7 @@ macOS 앱은 메뉴바에 상주합니다: 어디서든 전역 단축키를 눌�
 ## 빠른 시작
 
 1. **양쪽 기기를 Tailscale로 연결합니다.** 기기와 서버 컴퓨터에 Tailscale을 설치하고 양쪽 다 같은 계정으로 로그인합니다.
-2. **서버를 설치합니다.** [Releases 페이지](https://github.com/organist1004/malgeul/releases)에서 서버 설치 스크립트(`install_malgeul_server.sh`)를 받아 서버 컴퓨터에서 실행합니다. 스크립트가 사전 조건을 확인하고, 전사 모델을 고르게 한 뒤, 모델을 내려받아 검증하고, 로그인 시 자동 실행되도록 등록하고, 마지막으로 자체 테스트를 거쳐 서버 주소를 알려 줍니다.
+2. **서버를 설치합니다.** [malgeul-server 저장소](https://github.com/organist1004/malgeul-server)에서 서버 설치 스크립트(`install_malgeul_server.sh`)를 받아 서버 컴퓨터에서 실행합니다. 스크립트가 사전 조건을 확인하고, 전사 모델을 고르게 한 뒤, 모델을 내려받아 검증하고, 로그인 시 자동 실행되도록 등록하고, 마지막으로 자체 테스트를 거쳐 서버 주소를 알려 줍니다.
 3. **앱에 서버 주소를 입력합니다.** Mac의 Tailscale IP(`100.x.x.x`) 또는 MagicDNS 이름(`your-mac.tail-xxxx.ts.net`)을 입력하세요. 호스트/IP만 입력해도 되며, `host:port`, `http://host:8000`, 설치 스크립트가 출력하는 `/api/v1/transcribe` 포함 전체 URL도 모두 사용할 수 있습니다. http://나 포트를 생략하면 자동으로 http://와 기본 포트 8000을 적용하고, `/api/v1/transcribe`·`/api/v1/health`·`/api/v1`·`/api` 접미사는 자동으로 정리합니다. 기본 설정에서는 Tailscale 주소(`100.64.0.0/10` 또는 `*.ts.net`)만 허용됩니다.
 4. **앱이 요청하는 권한을 허용합니다** (마이크. Android에서는 플로팅 버튼을 띄우고 결과를 붙여 넣는 접근성 서비스).
 5. **받아쓰기.** 아무 입력창이나 눌러 녹음을 시작하고, 말한 뒤 전송해 보세요.
@@ -54,8 +50,9 @@ macOS 앱은 메뉴바에 상주합니다: 어디서든 전역 단축키를 눌�
 ## 다운로드
 
 - **Android:** [Releases 페이지](https://github.com/organist1004/malgeul/releases/latest)에서 최신 APK를 받으세요. 말글은 Play 스토어가 아니라 GitHub에서 직접 배포됩니다. APK를 열면 "이 출처의 앱 설치 허용" 안내가 뜰 수 있고, Play 스토어에서 받은 앱이 아니라는 Play 프로텍트 경고가 표시될 수 있습니다. 공식 Releases 페이지에서 받은 파일인지 확인하고 설치하세요.
-- **iOS · iPadOS:** 앱스토어 등록 준비 중.
-- **macOS:** [macOS 릴리스 페이지](https://github.com/organist1004/malgeul/releases/tag/v1.0.0-macos)에서 v1.0.0을 받으세요 — Developer ID 서명·공증 완료. Apple Silicon, macOS 14 이상.
+- **iOS · iPadOS:** 앱스토어 등록 준비 중. 소스 코드: [malgeul-ios](https://github.com/organist1004/malgeul-ios).
+- **macOS:** [malgeul-macos 릴리스](https://github.com/organist1004/malgeul-macos/releases/tag/v1.0.0-macos)의 v1.0.0 — Developer ID 서명과 Apple 공증을 마쳤습니다.
+- **서버:** [malgeul-server](https://github.com/organist1004/malgeul-server).
 
 ## 주요 기능
 
