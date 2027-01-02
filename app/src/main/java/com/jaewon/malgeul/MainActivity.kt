@@ -94,6 +94,26 @@ class MainActivity : Activity() {
     private var currentTab: Int = 0
     private var lastHistorySignature: String = ""
 
+    // v1.0.1: 서버 공유 사용자 단어 상태 (/api/v1/words 단일 원본)
+    private lateinit var btnRefreshWords: Button
+    private lateinit var tvWordsStatus: TextView
+    private lateinit var llHintWords: LinearLayout
+    private lateinit var etHintWord: EditText
+    private lateinit var btnAddHintWord: Button
+    private lateinit var llWordCorrections: LinearLayout
+    private lateinit var etCorrectionFrom: EditText
+    private lateinit var etCorrectionTo: EditText
+    private lateinit var btnAddCorrection: Button
+    private var serverHintWords: List<String> = emptyList()
+    private var serverCorrections: List<WordCorrection> = emptyList()
+    private var wordsSyncInFlight: Boolean = false
+    private var highlightedHintWord: String? = null
+    private var highlightedCorrectionKey: String? = null
+    private val highlightHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var clearHighlightRunnable: Runnable? = null
+    private val hintRowViews = mutableMapOf<String, View>()
+    private val correctionRowViews = mutableMapOf<String, View>()
+
     override fun attachBaseContext(newBase: Context) {
         // UI 언어 (v0.8.7): 수동 선택 > 시스템(한국어만) > 영어 순으로
         // 해석한 로케일로 리소스를 고정한다 (AppLocale 참조).
@@ -291,19 +311,61 @@ class MainActivity : Activity() {
             settingsStore.overlayEnabled = isChecked
         }
 
-        // 서버 단어 힌트 (v0.2.23): 단어 목록 렌더링 + 추가 버튼.
-        renderHintWords()
-        findViewById<Button>(R.id.btnAddHintWord).setOnClickListener {
-            val etHintWord = findViewById<EditText>(R.id.etHintWord)
-            val word = etHintWord.text.toString().trim()
+        // 서버 공유 사용자 단어 (v1.0.1, 보드 157·162행): 서버가 단일 원본이다.
+        btnRefreshWords = findViewById(R.id.btnRefreshWords)
+        tvWordsStatus = findViewById(R.id.tvWordsStatus)
+        llHintWords = findViewById(R.id.llHintWords)
+        etHintWord = findViewById(R.id.etHintWord)
+        btnAddHintWord = findViewById(R.id.btnAddHintWord)
+        llWordCorrections = findViewById(R.id.llWordCorrections)
+        etCorrectionFrom = findViewById(R.id.etCorrectionFrom)
+        etCorrectionTo = findViewById(R.id.etCorrectionTo)
+        btnAddCorrection = findViewById(R.id.btnAddCorrection)
+        renderCustomWordsLists()
+        btnRefreshWords.setOnClickListener { loadCustomWordsFromServer(force = true) }
+        btnAddHintWord.setOnClickListener {
+            val word = CustomWordsNormalizer.displayTerm(etHintWord.text.toString())
             if (word.isBlank()) {
                 Toast.makeText(this, getString(R.string.toast_enter_word), Toast.LENGTH_SHORT).show()
             } else {
-                settingsStore.addHintWord(word)
-                etHintWord.text.clear()
-                renderHintWords()
+                val duplicate = CustomWordsNormalizer.findDuplicateHint(word, serverHintWords)
+                if (duplicate != null) {
+                    val message = getString(R.string.words_status_duplicate, duplicate)
+                    showCustomWordsStatus(message, isError = true)
+                    Toast.makeText(this, getString(R.string.toast_word_duplicate), Toast.LENGTH_SHORT).show()
+                    highlightAndScrollToHint(duplicate)
+                } else {
+                    runCustomWordsMutation(
+                        clearInputs = { etHintWord.text.clear() },
+                        action = { apiClient.addHintWord(word) }
+                    )
+                }
             }
         }
+        btnAddCorrection.setOnClickListener {
+            val from = CustomWordsNormalizer.displayTerm(etCorrectionFrom.text.toString())
+            val to = CustomWordsNormalizer.displayTerm(etCorrectionTo.text.toString())
+            if (from.isBlank() || to.isBlank()) {
+                Toast.makeText(this, getString(R.string.toast_enter_correction), Toast.LENGTH_SHORT).show()
+            } else {
+                val duplicate = CustomWordsNormalizer.findExactDuplicateCorrection(from, to, serverCorrections)
+                if (duplicate != null) {
+                    val message = getString(R.string.words_status_duplicate_correction, duplicate.from, duplicate.to)
+                    showCustomWordsStatus(message, isError = true)
+                    Toast.makeText(this, getString(R.string.toast_word_duplicate), Toast.LENGTH_SHORT).show()
+                    highlightAndScrollToCorrection(duplicate)
+                } else {
+                    runCustomWordsMutation(
+                        clearInputs = {
+                            etCorrectionFrom.text.clear()
+                            etCorrectionTo.text.clear()
+                        },
+                        action = { apiClient.addCorrection(from, to) }
+                    )
+                }
+            }
+        }
+        loadCustomWordsFromServer(force = true)
 
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             val url = etServerUrl.text.toString().trim()
@@ -337,6 +399,7 @@ class MainActivity : Activity() {
                             else -> SettingsStore.MODEL_TURBO
                         }
                     refreshServerUrlGuide()
+                    loadCustomWordsFromServer(force = true)
                     Toast.makeText(this, getString(R.string.toast_settings_saved), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -407,6 +470,7 @@ class MainActivity : Activity() {
         setTabState(R.id.tabPillSettings, R.id.tabIconSettings, R.id.tabLabelSettings, index == 2)
         if (index == 0) refreshHomeStatus()
         if (index == 1) renderHistory(force = true)
+        if (index == 2) loadCustomWordsFromServer(force = false)
     }
 
     private fun setTabState(pillId: Int, iconId: Int, labelId: Int, active: Boolean) {
@@ -735,39 +799,264 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /**
-     * 서버 단어 힌트 목록을 다시 그린다 (v0.2.23). 단어마다 한 행 —
-     * 단어 텍스트 + 삭제 버튼. 목록이 비면 안내 문구 한 줄만 보인다.
-     * 힌트 값은 SettingsStore가 보관하고, 전사 요청 때 WhisperApiClient가
-     * prompt 필드로 서버에 보낸다.
+     * 서버 공유 사용자 단어 목록을 다시 그린다 (v1.0.1, 보드 157·162행).
+     * 로컬에는 원본을 저장하지 않고, 서버 GET /api/v1/words 응답 스냅샷만 표시한다.
      */
-    private fun renderHintWords() {
-        val container = findViewById<LinearLayout>(R.id.llHintWords)
-        container.removeAllViews()
-        val words = settingsStore.hintWords
-        if (words.isEmpty()) {
-            val empty = TextView(this)
-            empty.text = getString(R.string.hints_empty)
-            container.addView(empty)
+    private fun renderCustomWordsLists() {
+        if (!::llHintWords.isInitialized || !::llWordCorrections.isInitialized) return
+
+        hintRowViews.clear()
+        correctionRowViews.clear()
+        llHintWords.removeAllViews()
+        if (serverHintWords.isEmpty()) {
+            llHintWords.addView(plainText(getString(R.string.hints_empty)))
+        } else {
+            for (word in serverHintWords) {
+                val isHighlighted = highlightedHintWord == word
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    if (isHighlighted) {
+                        setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.series_lav_soft))
+                        setPadding(12, 6, 12, 6)
+                    } else {
+                        setPadding(0, 2, 0, 2)
+                    }
+                }
+                val label = TextView(this).apply {
+                    text = word
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.series_ink))
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                }
+                val delete = Button(this).apply {
+                    text = getString(R.string.btn_delete)
+                    setBackgroundResource(R.drawable.btn_ghost)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.series_err))
+                    isEnabled = !wordsSyncInFlight
+                    setOnClickListener {
+                        runCustomWordsMutation(
+                            clearInputs = null,
+                            action = { apiClient.deleteHintWord(word) }
+                        )
+                    }
+                }
+                row.addView(label)
+                row.addView(delete)
+                hintRowViews[word] = row
+                llHintWords.addView(row)
+            }
+        }
+
+        llWordCorrections.removeAllViews()
+        if (serverCorrections.isEmpty()) {
+            llWordCorrections.addView(plainText(getString(R.string.corrections_empty)))
+        } else {
+            for (pair in serverCorrections) {
+                val key = "${pair.from}->${pair.to}"
+                val isHighlighted = highlightedCorrectionKey == key
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    if (isHighlighted) {
+                        setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.series_lav_soft))
+                        setPadding(12, 6, 12, 6)
+                    } else {
+                        setPadding(0, 2, 0, 2)
+                    }
+                }
+                val label = TextView(this).apply {
+                    text = "${pair.from} → ${pair.to}"
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.series_ink))
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                }
+                val delete = Button(this).apply {
+                    text = getString(R.string.btn_delete)
+                    setBackgroundResource(R.drawable.btn_ghost)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.series_err))
+                    isEnabled = !wordsSyncInFlight
+                    setOnClickListener {
+                        runCustomWordsMutation(
+                            clearInputs = null,
+                            action = { apiClient.deleteCorrection(pair.from) }
+                        )
+                    }
+                }
+                row.addView(label)
+                row.addView(delete)
+                correctionRowViews["${pair.from}->${pair.to}"] = row
+                llWordCorrections.addView(row)
+            }
+        }
+    }
+
+    private fun highlightAndScrollToHint(word: String) {
+        clearHighlightRunnable?.let { highlightHandler.removeCallbacks(it) }
+        highlightedHintWord = word
+        highlightedCorrectionKey = null
+        renderCustomWordsLists()
+        hintRowViews[word]?.let { scrollSettingsToView(it) }
+        val task = Runnable {
+            if (highlightedHintWord == word) {
+                highlightedHintWord = null
+                renderCustomWordsLists()
+            }
+        }
+        clearHighlightRunnable = task
+        highlightHandler.postDelayed(task, 2200L)
+    }
+
+    private fun highlightAndScrollToCorrection(pair: WordCorrection) {
+        val key = "${pair.from}->${pair.to}"
+        clearHighlightRunnable?.let { highlightHandler.removeCallbacks(it) }
+        highlightedHintWord = null
+        highlightedCorrectionKey = key
+        renderCustomWordsLists()
+        correctionRowViews[key]?.let { scrollSettingsToView(it) }
+        val task = Runnable {
+            if (highlightedCorrectionKey == key) {
+                highlightedCorrectionKey = null
+                renderCustomWordsLists()
+            }
+        }
+        clearHighlightRunnable = task
+        highlightHandler.postDelayed(task, 2200L)
+    }
+
+    private fun scrollSettingsToView(target: View) {
+        if (!::scrollSettings.isInitialized) return
+        scrollSettings.post {
+            val rect = android.graphics.Rect()
+            target.getDrawingRect(rect)
+            try {
+                scrollSettings.offsetDescendantRectToMyCoords(target, rect)
+                val targetY = (rect.top - scrollSettings.height / 3).coerceAtLeast(0)
+                scrollSettings.smoothScrollTo(0, targetY)
+            } catch (_: IllegalArgumentException) {
+                // View detached before post executed; ignore safely.
+            }
+        }
+    }
+
+    private fun setCustomWordsBusy(busy: Boolean) {
+        wordsSyncInFlight = busy
+        if (!::btnRefreshWords.isInitialized) return
+        btnRefreshWords.isEnabled = !busy
+        btnAddHintWord.isEnabled = !busy
+        btnAddCorrection.isEnabled = !busy
+    }
+
+    private fun showCustomWordsStatus(text: String, isError: Boolean) {
+        if (!::tvWordsStatus.isInitialized) return
+        tvWordsStatus.text = text
+        tvWordsStatus.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (isError) R.color.series_err else R.color.series_ink2
+            )
+        )
+    }
+
+    private fun applyCustomWordsFailure(result: CustomWordsResult, showToast: Boolean) {
+        val message = when (result) {
+            is CustomWordsResult.InvalidUrl -> AppLocale.problemString(this, result.problem)
+            CustomWordsResult.NetworkError -> getString(R.string.words_status_offline)
+            CustomWordsResult.EndpointMissing -> getString(R.string.words_status_endpoint_missing)
+            is CustomWordsResult.ServerError -> {
+                if (!result.message.isNullOrBlank()) {
+                    getString(R.string.words_status_server_error_msg, result.code, result.message)
+                } else {
+                    getString(R.string.words_status_server_error, result.code)
+                }
+            }
+            is CustomWordsResult.Success -> return
+        }
+        showCustomWordsStatus(message, isError = true)
+        if (showToast) {
+            Toast.makeText(
+                this,
+                if (result is CustomWordsResult.InvalidUrl) message
+                else getString(R.string.toast_words_action_failed),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun loadCustomWordsFromServer(force: Boolean) {
+        if (!::tvWordsStatus.isInitialized) return
+        if (wordsSyncInFlight && !force) return
+        if (wordsSyncInFlight) return
+        val validation = ServerUrlPolicy.validate(settingsStore.serverUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            serverHintWords = emptyList()
+            serverCorrections = emptyList()
+            renderCustomWordsLists()
+            showCustomWordsStatus(AppLocale.problemString(this, validation.problem), isError = true)
             return
         }
-        for (word in words) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            val label = TextView(this)
-            label.text = word
-            label.layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
-            val delete = Button(this)
-            delete.text = getString(R.string.btn_delete)
-            delete.setOnClickListener {
-                settingsStore.removeHintWord(word)
-                renderHintWords()
+        setCustomWordsBusy(true)
+        renderCustomWordsLists()
+        showCustomWordsStatus(getString(R.string.words_status_loading), isError = false)
+        Thread {
+            val result = try {
+                runBlocking { apiClient.getWords(settingsStore.serverUrl) }
+            } catch (e: Exception) {
+                Log.w(TAG, "사용자 단어 목록 조회 예외", e)
+                CustomWordsResult.NetworkError
             }
-            row.addView(label)
-            row.addView(delete)
-            container.addView(row)
-        }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                setCustomWordsBusy(false)
+                if (result is CustomWordsResult.Success) {
+                    serverHintWords = result.data.hintWords
+                    serverCorrections = result.data.corrections
+                    val statusText = if (result.data.updatedAt.isNotBlank()) {
+                        getString(R.string.words_status_synced_time, result.data.updatedAt)
+                    } else {
+                        getString(R.string.words_status_synced)
+                    }
+                    showCustomWordsStatus(statusText, isError = false)
+                } else {
+                    applyCustomWordsFailure(result, showToast = false)
+                }
+                renderCustomWordsLists()
+            }
+        }.start()
+    }
+
+    private fun runCustomWordsMutation(
+        clearInputs: (() -> Unit)?,
+        action: suspend () -> CustomWordsResult
+    ) {
+        if (wordsSyncInFlight) return
+        setCustomWordsBusy(true)
+        renderCustomWordsLists()
+        showCustomWordsStatus(getString(R.string.words_status_loading), isError = false)
+        Thread {
+            val result = try {
+                runBlocking { action() }
+            } catch (e: Exception) {
+                Log.w(TAG, "사용자 단어 변경 예외", e)
+                CustomWordsResult.NetworkError
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                setCustomWordsBusy(false)
+                if (result is CustomWordsResult.Success) {
+                    clearInputs?.invoke()
+                    // 추가/삭제 후 서버에서 최신 목록을 다시 불러온다 (단일 원본 보장).
+                    loadCustomWordsFromServer(force = true)
+                } else {
+                    applyCustomWordsFailure(result, showToast = true)
+                    renderCustomWordsLists()
+                }
+            }
+        }.start()
     }
 
     /**
@@ -995,6 +1284,7 @@ class MainActivity : Activity() {
         refreshUpdateNotice()
         refreshHomeStatus()
         renderHistory(force = true)
+        if (currentTab == 2) loadCustomWordsFromServer(force = false)
         statusHandler.removeCallbacks(statusRefreshRunnable)
         statusHandler.postDelayed(statusRefreshRunnable, 1000L)
     }

@@ -8,7 +8,9 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -54,6 +56,33 @@ sealed class HealthResult {
 
     /** 주소 자체가 검증을 통과하지 못함 — 요청을 보내지 않았다. 문구는 [problem]을 표시 측에서 해석한다 (v0.8.7). */
     data class Invalid(val problem: ServerUrlPolicy.Problem) : HealthResult()
+}
+
+/** 서버 공유 치환 쌍 (/api/v1/words). */
+data class WordCorrection(val from: String, val to: String)
+
+/** 서버 공유 사용자 단어 목록 응답 (/api/v1/words). */
+data class CustomWordsPayload(
+    val corrections: List<WordCorrection>,
+    val hintWords: List<String>,
+    val updatedAt: String
+)
+
+/** 서버 공유 사용자 단어 API 요청 결과 (v1.0.1, 보드 157·162행). */
+sealed class CustomWordsResult {
+    data class Success(val data: CustomWordsPayload) : CustomWordsResult()
+
+    /** 서버에는 닿았지만 /api/v1/words 엔드포인트가 없음 (404) */
+    object EndpointMissing : CustomWordsResult()
+
+    /** 서버가 오류 코드로 응답했거나 응답 본문을 해석하지 못함 */
+    data class ServerError(val code: Int, val message: String? = null) : CustomWordsResult()
+
+    /** 네트워크 연결 오류 또는 타임아웃 */
+    object NetworkError : CustomWordsResult()
+
+    /** 서버 주소가 비어 있거나 테일넷 검증을 통과하지 못함 */
+    data class InvalidUrl(val problem: ServerUrlPolicy.Problem) : CustomWordsResult()
 }
 
 /**
@@ -118,16 +147,8 @@ class WhisperApiClient(private val settings: SettingsStore) {
                 bodyBuilder.addFormDataPart("model", model)
             }
 
-            // 단어 힌트 (v0.2.23): 앱 설정에 등록된 단어가 있으면 prompt
-            // 필드로 함께 보낸다. 래퍼는 클라이언트 prompt가 있으면 자기
-            // 기본 프롬프트 대신 그것을 그대로 whisper-server의
-            // initial_prompt로 전달하므로, SettingsStore.transcribePrompt가
-            // 기본 문맥까지 포함한 전체를 조립한다. 단어가 없으면 필드를
-            // 보내지 않아 래퍼 기본 프롬프트가 종전대로 주입된다.
-            val prompt = settings.transcribePrompt()
-            if (prompt != null) {
-                bodyBuilder.addFormDataPart("prompt", prompt)
-            }
+            // 단어 힌트와 표기 교정은 서버(/api/v1/words)가 단일 원본으로 처리한다 (v1.0.1).
+            // 클라이언트는 prompt 필드를 별도로 주입하지 않는다.
 
             val request = Request.Builder()
                 .url(transcribeUrl)
@@ -261,9 +282,179 @@ class WhisperApiClient(private val settings: SettingsStore) {
             })
         }
 
+    /** 서버 공유 단어 목록을 조회한다 (GET /api/v1/words). */
+    suspend fun getWords(rawServerUrl: String = settings.serverUrl): CustomWordsResult {
+        val validation = ServerUrlPolicy.validate(rawServerUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            return CustomWordsResult.InvalidUrl(validation.problem)
+        }
+        val url = ServerUrlPolicy.wordsUrl(validation as ServerUrlPolicy.Validation.Ok)
+        val request = Request.Builder().url(url).get().build()
+        return executeWordsRequest(request)
+    }
+
+    /** 서버에 힌트 단어를 추가한다 (POST /api/v1/words). */
+    suspend fun addHintWord(
+        word: String,
+        rawServerUrl: String = settings.serverUrl
+    ): CustomWordsResult {
+        val validation = ServerUrlPolicy.validate(rawServerUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            return CustomWordsResult.InvalidUrl(validation.problem)
+        }
+        val url = ServerUrlPolicy.wordsUrl(validation as ServerUrlPolicy.Validation.Ok)
+        val json = JSONObject().put("hint_word", word.trim()).toString()
+        val body = json.toRequestBody(JSON_MEDIA_TYPE.toMediaTypeOrNull())
+        val request = Request.Builder().url(url).post(body).build()
+        return executeWordsRequest(request)
+    }
+
+    /** 서버에 표기 교정 쌍을 추가/갱신한다 (POST /api/v1/words). */
+    suspend fun addCorrection(
+        from: String,
+        to: String,
+        rawServerUrl: String = settings.serverUrl
+    ): CustomWordsResult {
+        val validation = ServerUrlPolicy.validate(rawServerUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            return CustomWordsResult.InvalidUrl(validation.problem)
+        }
+        val url = ServerUrlPolicy.wordsUrl(validation as ServerUrlPolicy.Validation.Ok)
+        val json = JSONObject()
+            .put("from", from.trim())
+            .put("to", to.trim())
+            .toString()
+        val body = json.toRequestBody(JSON_MEDIA_TYPE.toMediaTypeOrNull())
+        val request = Request.Builder().url(url).post(body).build()
+        return executeWordsRequest(request)
+    }
+
+    /** 서버에서 힌트 단어를 삭제한다 (DELETE /api/v1/words?hint_word=...). */
+    suspend fun deleteHintWord(
+        word: String,
+        rawServerUrl: String = settings.serverUrl
+    ): CustomWordsResult {
+        val validation = ServerUrlPolicy.validate(rawServerUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            return CustomWordsResult.InvalidUrl(validation.problem)
+        }
+        val url = ServerUrlPolicy.wordsDeleteUrl(
+            validation as ServerUrlPolicy.Validation.Ok,
+            hintWord = word
+        ) ?: return CustomWordsResult.ServerError(400, "hint_word is empty")
+        val request = Request.Builder().url(url).delete().build()
+        return executeWordsRequest(request)
+    }
+
+    /** 서버에서 표기 교정 쌍을 삭제한다 (DELETE /api/v1/words?from=...). */
+    suspend fun deleteCorrection(
+        from: String,
+        rawServerUrl: String = settings.serverUrl
+    ): CustomWordsResult {
+        val validation = ServerUrlPolicy.validate(rawServerUrl)
+        if (validation is ServerUrlPolicy.Validation.Rejected) {
+            return CustomWordsResult.InvalidUrl(validation.problem)
+        }
+        val url = ServerUrlPolicy.wordsDeleteUrl(
+            validation as ServerUrlPolicy.Validation.Ok,
+            from = from
+        ) ?: return CustomWordsResult.ServerError(400, "from is empty")
+        val request = Request.Builder().url(url).delete().build()
+        return executeWordsRequest(request)
+    }
+
+    private suspend fun executeWordsRequest(request: Request): CustomWordsResult =
+        suspendCancellableCoroutine { continuation ->
+            val client = OkHttpClient.Builder()
+                .connectTimeout(WORDS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(WORDS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(WORDS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation {
+                try {
+                    call.cancel()
+                } catch (_: Exception) {
+                    // 이미 끝난 호출이면 무시
+                }
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resume(CustomWordsResult.NetworkError)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { resp ->
+                        if (!continuation.isActive) return
+                        val bodyText = try {
+                            resp.body?.string()
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (resp.isSuccessful) {
+                            val parsed = parseCustomWordsResponse(bodyText)
+                            if (parsed != null) {
+                                continuation.resume(CustomWordsResult.Success(parsed))
+                            } else {
+                                continuation.resume(CustomWordsResult.ServerError(resp.code))
+                            }
+                        } else if (resp.code == 404 && request.method == "GET") {
+                            continuation.resume(CustomWordsResult.EndpointMissing)
+                        } else {
+                            val errorMessage = parseErrorMessage(bodyText)
+                            continuation.resume(CustomWordsResult.ServerError(resp.code, errorMessage))
+                        }
+                    }
+                }
+            })
+        }
+
+    private fun parseCustomWordsResponse(bodyText: String?): CustomWordsPayload? {
+        if (bodyText.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(bodyText)
+            val corrections = mutableListOf<WordCorrection>()
+            val corrArray = obj.optJSONArray("corrections") ?: JSONArray()
+            for (i in 0 until corrArray.length()) {
+                val item = corrArray.optJSONObject(i) ?: continue
+                val from = item.optString("from", "").trim()
+                val to = item.optString("to", "").trim()
+                if (from.isNotEmpty() && to.isNotEmpty()) {
+                    corrections.add(WordCorrection(from, to))
+                }
+            }
+            val hintWords = mutableListOf<String>()
+            val hintArray = obj.optJSONArray("hint_words") ?: JSONArray()
+            for (i in 0 until hintArray.length()) {
+                val word = hintArray.optString(i, "").trim()
+                if (word.isNotEmpty()) {
+                    hintWords.add(word)
+                }
+            }
+            val updatedAt = obj.optString("updated_at", "").trim()
+            CustomWordsPayload(corrections, hintWords, updatedAt)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseErrorMessage(bodyText: String?): String? {
+        if (bodyText.isNullOrBlank()) return null
+        return try {
+            val msg = JSONObject(bodyText).optString("message", "").trim()
+            msg.ifEmpty { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     companion object {
         private const val MIN_TIMEOUT_SECONDS = 5L
         private const val MAX_RETRIES = 1
         private const val HEALTH_TIMEOUT_SECONDS = 5L
+        private const val WORDS_TIMEOUT_SECONDS = 8L
+        private const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
     }
 }

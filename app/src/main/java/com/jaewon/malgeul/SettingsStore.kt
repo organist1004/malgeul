@@ -102,45 +102,6 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_ICON_SIDE, value).apply()
         }
 
-    /**
-     * 서버 단어 힌트 목록 (v0.2.23). 줄바꿈으로 이어 붙인 한 문자열로
-     * 보관한다 (StringSet은 순서가 보장되지 않아 목록 표시 순서가 흔들린다).
-     * 전사 요청 때 [transcribePrompt]로 조립돼 서버에 함께 간다.
-     */
-    var hintWords: List<String>
-        get() = (prefs.getString(KEY_HINT_WORDS, "") ?: "")
-            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        set(value) {
-            val cleaned = value.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            prefs.edit().putString(KEY_HINT_WORDS, cleaned.joinToString("\n")).apply()
-        }
-
-    fun addHintWord(word: String) {
-        val w = word.trim()
-        if (w.isEmpty()) return
-        val current = hintWords
-        if (w !in current) hintWords = current + w
-    }
-
-    fun removeHintWord(word: String) {
-        hintWords = hintWords.filter { it != word }
-    }
-
-    /**
-     * 전사 요청에 실을 prompt 전문 (v0.2.23). 단어 힌트가 없으면 null —
-     * 그 경우 prompt 필드 자체를 보내지 않아, 서버 래퍼가 종전대로 자기
-     * 기본 프롬프트를 주입한다. 단어가 있으면 기본 문맥([BASE_PROMPT])에
-     * 단어를 이어 붙인 전체를 돌려준다 — 래퍼는 클라이언트 prompt가
-     * 있으면 기본 프롬프트 대신 그것을 그대로 whisper-server에 전달하는
-     * 규약(inject_prompt)이라, 기본 문맥까지 앱이 포함해야 한다.
-     */
-    fun transcribePrompt(): String? {
-        val words = hintWords
-        if (words.isEmpty()) return null
-        val hint = "자주 등장하는 단어: " + words.joinToString(", ") + "."
-        return if (BASE_PROMPT.isEmpty()) hint else BASE_PROMPT + " " + hint
-    }
-
     /** 설정 변경 리스너 등록/해제 — 접근성 서비스가 overlayEnabled 변화를 실시간으로 반영할 때 쓴다. */
     fun registerChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -188,7 +149,6 @@ class SettingsStore(context: Context) {
         private const val KEY_LAST_SOURCE = "last_recording_source"
         private const val KEY_ANCHOR_DIAGNOSTICS = "anchor_diagnostics"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
-        private const val KEY_HINT_WORDS = "hint_words"
 
         /** 종전 드래그 보정 오프셋의 잔재 키 (v0.2.40~v0.8.12에 쓰였고 v0.8.13에서 폐지) — v0.8.17에서 한 번만 제거한다. */
         private const val LEGACY_KEY_ICON_OFFSET_X = "icon_offset_x"
@@ -196,10 +156,10 @@ class SettingsStore(context: Context) {
         private const val KEY_LEGACY_OFFSETS_CLEARED = "legacy_icon_offsets_cleared"
 
         /**
-         * 전사 프롬프트의 기본 문맥 (v0.2.23). 공개 빌드에서는 비워 둔다 —
-         * 개인 문맥은 소스에 박지 않고 사용자 단어 힌트로 등록해 쓴다.
-         * 접근성 서비스의 프롬프트 에코 판정 기준도 이 상수를 쓰므로,
-         * 비어 있으면 에코 판정은 그 항목만 비활성이 된다.
+         * 전사 프롬프트의 기본 문맥 (v0.2.23). v1.0.1(보드 157·162행)부터
+         * 사용자 단어 힌트와 교정 처리는 서버(/api/v1/words)가 단일 원본으로
+         * 담당하며, 이 상수는 접근성 서비스의 프롬프트 에코 판정 대조 기준으로만
+         * 유지한다. 공개 빌드에서는 비워 둔다.
          */
         const val BASE_PROMPT = ""
 

@@ -191,6 +191,32 @@ object ServerUrlPolicy {
     fun healthUrl(ok: Validation.Ok): String =
         derive(ok, HEALTH_PATH)
 
+    /** 검증이 끝난 베이스에서 서버 공유 단어 API(/api/v1/words) URL을 파생한다. */
+    fun wordsUrl(ok: Validation.Ok): String =
+        derive(ok, WORDS_PATH)
+
+    /**
+     * 검증이 끝난 베이스에서 단어 삭제용 URL을 만든다.
+     * 한글·공백·특수문자가 안전하게 퍼센트 인코딩되도록 OkHttp 쿼리 빌더를 사용한다.
+     */
+    fun wordsDeleteUrl(
+        ok: Validation.Ok,
+        from: String? = null,
+        hintWord: String? = null
+    ): String? {
+        val cleanFrom = from?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanHint = hintWord?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanFrom == null && cleanHint == null) return null
+        val base = ok.baseHttpUrl.encodedPath.trimEnd('/')
+        val builder = ok.baseHttpUrl.newBuilder()
+            .encodedPath(base + WORDS_PATH)
+            .query(null)
+            .fragment(null)
+        if (cleanFrom != null) builder.addQueryParameter("from", cleanFrom)
+        if (cleanHint != null) builder.addQueryParameter("hint_word", cleanHint)
+        return builder.build().toString()
+    }
+
     /**
      * 입력 주소에서 전사 엔드포인트 URL을 만든다 ([validate]의 정규화
      * 결과에서 파생). 검증되지 않은 주소면 null.
@@ -209,6 +235,13 @@ object ServerUrlPolicy {
         val result = validate(serverUrl)
         if (result !is Validation.Ok) return null
         return healthUrl(result)
+    }
+
+    /** 입력 주소에서 서버 공유 단어 API(/api/v1/words) URL을 만든다. */
+    fun wordsUrl(serverUrl: String): String? {
+        val result = validate(serverUrl)
+        if (result !is Validation.Ok) return null
+        return wordsUrl(result)
     }
 
     /** 베이스 경로 접두사 뒤에 엔드포인트 경로를 붙인다. */
@@ -259,8 +292,9 @@ object ServerUrlPolicy {
     private const val API_BASE_PATH = "/api/v1"
     private const val TRANSCRIBE_PATH = "/api/v1/transcribe"
     private const val HEALTH_PATH = "/api/v1/health"
+    private const val WORDS_PATH = "/api/v1/words"
 
     /** 베이스로 환원할 때 떼어 낼 종전 엔드포인트 경로 접미사 (긴 것부터). */
     private val ENDPOINT_SUFFIXES =
-        listOf(TRANSCRIBE_PATH, HEALTH_PATH, API_BASE_PATH, "/api")
+        listOf(TRANSCRIBE_PATH, HEALTH_PATH, WORDS_PATH, API_BASE_PATH, "/api")
 }

@@ -75,16 +75,12 @@ dictation is fast from then on.
    in the Tailscale app (`100.x.x.x`) or its MagicDNS name
    (`your-mac.tail-xxxx.ts.net`). The MagicDNS name is recommended: it stays
    the same even if the IP changes.
-2. In Malgeul's settings, enter the address: your Mac's Tailscale IP
-   (`100.x.x.x`) or MagicDNS name (`your-mac.tail-xxxx.ts.net`). The app
-   accepts a bare host, `host:port`, `http://host:8000`, or the full URL
-   printed by the install script ending in `/api/v1/transcribe`. If you
-   omit http:// or the port on HTTP, Malgeul automatically uses http://
-   and port 8000 (and strips `/api/v1/transcribe`, `/api/v1/health`,
-   `/api/v1`, or `/api`). Only Tailscale addresses (`100.64.0.0/10` or
-   `*.ts.net`) are accepted by default. Port **8000** is the wrapper your
-   phone talks to. (Ports 8001/8002 are the transcription engines inside
-   the Mac; the phone cannot reach them.)
+2. In Malgeul's settings, enter that address. Only tailnet addresses
+   (`100.64.0.0/10` or `*.ts.net`) are accepted — this is deliberate, so your
+   voice can never be sent to a random internet server by mistake.
+   The address uses port **8000** — that is the wrapper your phone talks to.
+   If you type the address by hand, keep `:8000`. (Ports 8001/8002 are the
+   transcription engines inside the Mac; the phone cannot reach them.)
 3. Use the connection test in settings to confirm the phone can reach the
    server.
 

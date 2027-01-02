@@ -82,9 +82,24 @@
     <string name="sw_auto_send">Auto-send after transcription (Enter)</string>
     <string name="sw_bluetooth_mic">Use Bluetooth microphone</string>
     <string name="sw_overlay">Show over other apps</string>
-    <string name="settings_hints_section">Server word hints</string>
-    <string name="hints_desc">Add proper nouns and English words you use often, and the server will prioritize recognizing them. If there are no word hints, no hints are sent.</string>
+    <string name="settings_hints_section">Server custom words</string>
+    <string name="hints_desc">Hint words and text corrections are stored on the server and shared across devices. Changes sync with the server directly.</string>
     <string name="hint_input_hint">Enter a new word</string>
+    <string name="btn_refresh_words">Refresh</string>
+    <string name="words_hints_subtitle">Hint words</string>
+    <string name="words_corrections_subtitle">Text corrections</string>
+    <string name="correction_from_hint">Wrong phrase</string>
+    <string name="correction_to_hint">Correct phrase</string>
+    <string name="corrections_empty">(No corrections registered)</string>
+    <string name="words_status_loading">Syncing with server…</string>
+    <string name="words_status_synced">Synced with server</string>
+    <string name="words_status_synced_time">Synced with server (%1$s)</string>
+    <string name="words_status_offline">Offline: could not reach the server word list. Check Tailscale and server status, then refresh.</string>
+    <string name="words_status_endpoint_missing">Reached the server, but /api/v1/words is missing. Update the server wrapper.</string>
+    <string name="words_status_server_error">Server error while syncing words (code %1$d).</string>
+    <string name="words_status_server_error_msg">Server error (%1$d): %2$s</string>
+    <string name="toast_enter_correction">Enter both the original phrase and the corrected phrase.</string>
+    <string name="toast_words_action_failed">Could not update server word list. Please check your connection and try again.</string>
     <string name="btn_add">Add</string>
     <string name="btn_save_settings">Save settings</string>
     <string name="settings_status_section">Permissions &amp; status</string>
@@ -96,6 +111,9 @@
     <string name="btn_delete">Delete</string>
     <string name="toast_set_server_first">Set the transcription server address first. Enter the Tailscale address of your server computer.</string>
     <string name="toast_enter_word">Enter a word to add.</string>
+    <string name="toast_word_duplicate">Already registered word</string>
+    <string name="words_status_duplicate">Already registered word: %1$s</string>
+    <string name="words_status_duplicate_correction">Already registered correction: %1$s → %2$s</string>
     <string name="toast_settings_saved">Settings saved.</string>
     <string name="toast_mic_already_granted">Microphone permission is already granted.</string>
 
